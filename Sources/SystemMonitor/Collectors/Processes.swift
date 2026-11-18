@@ -1,0 +1,83 @@
+import Foundation
+import Darwin
+
+/// Process count + top consumers via proc_listpids / proc_pidinfo(PROC_PIDTASKINFO).
+/// First sample primes the CPU tick deltas (top_cpu empty on first pass).
+final class ProcessesCollector: Collector {
+    let name = "processes"
+    let interval: TimeInterval = 2.0
+
+    private var prevTicks: [pid_t: UInt64] = [:]
+    private var prevTime: Date?
+
+    func sample() -> Metrics? {
+        guard let pids = listPids() else { return nil }
+        let now = Date()
+        let dt = prevTime.map { now.timeIntervalSince($0) } ?? 0
+
+        struct Proc { let pid: pid_t; let name: String; let mem: UInt64; let ticks: UInt64 }
+        var procs: [Proc] = []
+        for pid in pids {
+            var ti = proc_taskinfo()
+            guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size)) == MemoryLayout<proc_taskinfo>.size else { continue }
+            // Physical footprint (Activity Monitor's "Memory" column) comes from
+            // proc_pid_rusage, not proc_taskinfo.
+            // rusage_info_t is `void *` and the kernel fills the buffer IN PLACE at
+            // the address passed as arg 3 (no out-param, no free). We must hand it
+            // storage of a full rusage_info_v4 (296 B) — anything smaller gets
+            // overwritten past its end (stack canary abort).
+            var ri = rusage_info_v4()
+            let mem: UInt64 = withUnsafeMutableBytes(of: &ri) { buf -> UInt64 in
+                guard let base = buf.baseAddress else { return 0 }
+                let rpPtr = base.assumingMemoryBound(to: UnsafeMutableRawPointer?.self)
+                guard proc_pid_rusage(pid, RUSAGE_INFO_V4, rpPtr) == 0 else { return 0 }
+                return buf.load(as: rusage_info_v4.self).ri_phys_footprint
+            }
+            procs.append(Proc(pid: pid, name: procName(pid), mem: mem, ticks: ti.pti_total_user &+ ti.pti_total_system))
+        }
+
+        var m: Metrics = [:]
+        m["count"] = .num(Double(procs.count))
+
+        // Top 5 by physical footprint (Activity Monitor's "Memory" column).
+        let topMem = procs.sorted { $0.mem > $1.mem }.prefix(5)
+        m["top_mem"] = .arr(topMem.map { .obj(["name": .str($0.name), "mem_bytes": .num(Double($0.mem))]) })
+
+        // Top 5 by CPU tick delta. pti_total_user/system are mach absolute time
+        // units (verified: spike/pti-units-probe.swift, ratio 0.99997 vs a 1s
+        // single-core spin). Convert to seconds via mach_timebase_info; report
+        // % of ONE core (Activity Monitor convention), so a busy box can show >100.
+        if dt > 0 {
+            var tb = mach_timebase_info_data_t()
+            mach_timebase_info(&tb)
+            let nsPerTick = Double(tb.numer) / Double(tb.denom)
+            var deltas: [(String, Double)] = []
+            for p in procs {
+                guard let prev = prevTicks[p.pid] else { continue }
+                let dsec = Double(p.ticks &- prev) * nsPerTick / 1e9
+                if dsec > 0 { deltas.append((p.name, 100.0 * dsec / dt)) }
+            }
+            m["top_cpu"] = .arr(deltas.sorted { $0.1 > $1.1 }.prefix(5).map { .obj(["name": .str($0.0), "cpu_pct": .num(rounded($0.1))]) })
+        }
+
+        prevTicks = Dictionary(uniqueKeysWithValues: procs.map { ($0.pid, $0.ticks) })
+        prevTime = now
+        return m
+    }
+
+    private func listPids() -> [pid_t]? {
+        // Signature: (uint32 type, uint32 typeinfo, void *buffer, int buffersize).
+        let cap = Int(proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0))
+        guard cap > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: cap)
+        let n = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(cap * MemoryLayout<pid_t>.size))
+        guard n > 0 else { return nil }
+        return Array(pids.prefix(Int(n) / MemoryLayout<pid_t>.size))
+    }
+
+    private func procName(_ pid: pid_t) -> String {
+        var buf = [Int8](repeating: 0, count: 256)
+        guard proc_name(pid, &buf, 256) > 0 else { return "pid \(pid)" }
+        return String(cString: buf)
+    }
+}

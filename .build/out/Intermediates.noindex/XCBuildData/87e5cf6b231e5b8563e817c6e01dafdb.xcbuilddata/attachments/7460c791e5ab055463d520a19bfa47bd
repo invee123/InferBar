@@ -1,0 +1,13 @@
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/Battery.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/CPU.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/Disk.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/GPU.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/LMStudio.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/Memory.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/Network.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/Processes.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Collectors/SMC.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Core/Collector.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Core/SMCClient.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/Core/Value.swift
+/Users/grant/Projects/SystemMonitor/Sources/SystemMonitor/main.swift

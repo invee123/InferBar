@@ -1,0 +1,337 @@
+[
+  {
+    "isFramework" : true,
+    "moduleName" : "Combine",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Combine-25FMI71FWD4GC.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "CoreFoundation",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/CoreFoundation-1JRH542LQZ8XN.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "Darwin",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Darwin-3LDWJKDILZG8R.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "Dispatch",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Dispatch-TFYL1BYC4OFS.swiftmodule"
+  },
+  {
+    "isFramework" : true,
+    "moduleName" : "Foundation",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Foundation-PZ4X6X8RZ3JP.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "IOKit",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/IOKit-1NX22O2HEQDIJ.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "ObjectiveC",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/ObjectiveC-3OL9TADPZGPN.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "Observation",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Observation-3GBX65S4KPTAZ.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "Swift",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Swift-2OTKVW2KFGW9T.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "SwiftOnoneSupport",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/SwiftOnoneSupport-IBHFGP2RF204.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "System",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/System-LAU4VJPYF8VP.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "XPC",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/XPC-OW2OHXFIS6BW.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "_Builtin_float",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Builtin_float-9AND2GBKSKQF.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "_Concurrency",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Concurrency-2BGI49GRR4THD.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "_DarwinFoundation1",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_DarwinFoundation1-1NQAK4VDDU0Q7.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "_DarwinFoundation2",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_DarwinFoundation2-3HXL1176VHS2O.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "_DarwinFoundation3",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_DarwinFoundation3-1WTKHZMLEXM6J.swiftmodule"
+  },
+  {
+    "isFramework" : false,
+    "moduleName" : "_StringProcessing",
+    "modulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_StringProcessing-2RRCY7KFF7PRK.swiftmodule"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/System\/Library\/Frameworks\/CFNetwork.framework\/Modules\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/CFNetwork-2JCZBR45E1KVB174K832LJOOU.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "CFNetwork"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/System\/Library\/Frameworks\/CoreFoundation.framework\/Modules\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/CoreFoundation-D3QMI2CSYKNHNYWD01W8Q0S3C.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "CoreFoundation"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/System\/Library\/Frameworks\/CoreServices.framework\/Modules\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/CoreServices-AWCGHDL0SH2PFO1TAC7V8QW7K.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "CoreServices"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/System\/Library\/Frameworks\/CoreWLAN.framework\/Modules\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/CoreWLAN-DGZ70RQKI9EXMKNQD8WXPPM74.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "CoreWLAN"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/Darwin.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Darwin-62DJUZBR47849ODY93YNK1294.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "Darwin"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/System\/Library\/Frameworks\/DiskArbitration.framework\/Modules\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/DiskArbitration-9P85B76JGC67Y74FYQLNLUICR.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "DiskArbitration"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/dispatch.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Dispatch-5683YQ5GD2FWMSFF7FHK11746.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "Dispatch"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/System\/Library\/Frameworks\/Foundation.framework\/Modules\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Foundation-AGCF0Y2KDFB7H4VXQ2O1TNUM9.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "Foundation"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/System\/Library\/Frameworks\/IOKit.framework\/Modules\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/IOKit-BHQ9MH5H9UVCJPTMGGC40Z06Q.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "IOKit"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/DarwinBasic.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/MachO-BQJP0CLA3BE4D38UE14LGVTV4.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "MachO"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/ObjectiveC.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/ObjectiveC-3UOK55QO8RKUXOLS3DFFXYGSF.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "ObjectiveC"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/System\/Library\/Frameworks\/Security.framework\/Modules\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/Security-4L02F1V52WQ31TPUZEP7YNPNQ.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "Security"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/lib\/swift\/shims\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/SwiftShims-DV5J9H3BX80ICJVBN6RQY1SXV.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "SwiftShims"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/xpc.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/XPC-EZ13DVSP8373G5176F1WHUY6B.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "XPC"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/DarwinFoundation1.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_AvailabilityInternal-4EJXW3ZX8YITMEY9SMOYFRFA4.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_AvailabilityInternal"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Builtin_float-AKH9NJW8DICLG7ZPME690YAUB.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_Builtin_float"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Builtin_inttypes-E60CC2V7OCRIHOGPKNZ2BEKY7.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_Builtin_inttypes"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Builtin_limits-7G7S25XJ40GRCJBD8MHCA72Z.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_Builtin_limits"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Builtin_stdarg-DMWZX1POIA10AYV9D4PU1ZD56.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_Builtin_stdarg"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Builtin_stdbool-6R6ICTSXGD2AF7MBQXE8SAC9O.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_Builtin_stdbool"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Builtin_stddef-7D44FREWE3XH421E4ZH1GKBLP.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_Builtin_stddef"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_Builtin_stdint-9I59LBF1YKZYQOCR6MU00G6XC.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_Builtin_stdint"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/DarwinFoundation1.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_DarwinFoundation1-C3NEJAZFO3V91MKF0GA5QHJLW.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_DarwinFoundation1"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/DarwinFoundation2.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_DarwinFoundation2-ANKT5NOV4FX1KQA2VX1TD1VK9.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_DarwinFoundation2"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/DarwinFoundation3.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_DarwinFoundation3-4JYZLH4V341HZC2OYFDV9K72P.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_DarwinFoundation3"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/lib\/swift\/shims\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/_SwiftConcurrencyShims-2P8L3AE1UKAAO9DXWW2XQ83MO.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "_SwiftConcurrencyShims"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/launch.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/launch-3FXLUZ5VC26M7EPIYAFX4ENB0.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "launch"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/libDER\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/libDER-DNR9B6RMQMN526MN9RCSU85YE.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "libDER"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/libkern.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/libkern-7GGE70XKINZRSWZD4ZF4Z51ZJ.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "libkern"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/os.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/os_object-AG973ED8AVND2SCEJ37T3A3KP.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "os_object"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/os.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/os_workgroup-277A4MHS9VLHHH9BFXPJ3F25M.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "os_workgroup"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/ptrauth-BG6U8MQA39VO57R06HLIPMVV0.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "ptrauth"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/usr\/lib\/clang\/21\/include\/module.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/ptrcheck-6LYTME83FKREL18XWSIG0MKZM.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "ptrcheck"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/c_standard_library.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/string_h-3OZ8PEFHCCQ16SAS9H2O96TYB.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "string_h"
+  },
+  {
+    "clangModuleMapPath" : "\/Library\/Developer\/CommandLineTools\/SDKs\/MacOSX27.2.sdk\/usr\/include\/DarwinFoundation2.modulemap",
+    "clangModulePath" : "\/Users\/grant\/Projects\/SystemMonitor\/.build\/out\/SDKExplicitPrecompiledModules\/sys_types-2VP53XFUEYYS8L4IGKDN5WRQX.pcm",
+    "isBridgingHeaderDependency" : false,
+    "isFramework" : false,
+    "moduleName" : "sys_types"
+  }
+]
