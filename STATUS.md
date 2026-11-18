@@ -1,29 +1,33 @@
 # Status + next steps
 
-M0/M1 done. M2 not started. No tests. `.build/` is gitignored (local builds only).
+M0–M3 done (18 Nov 2026). Icon-only status item + compact click popover. CLI `snapshot --json` intact. Zero external deps.
 
-## Bugs fixed for M2
+## M3 done
 
-- [x] `Battery.swift` — string `blobNum` path: now collects digits/dots instead of stripping them; trailing non-numeric chars also stripped.
-- [x] `Network.swift` — 32-bit counter wrap detection: if new raw value < previous, skip sample to avoid ~2^64 spike.
-- [x] `SMC.swift` — `_notifyCancel` added via `defer` after `notify_register_check`; no more leaked tokens or latched failures in long-lived process.
+- [x] Status item: SF Symbol icon only (`gauge.with.dots.needle.67percent`)
+- [x] Left-click toggles `NSPopover` (no `statusItem.menu` on left-click)
+- [x] Compact rows: CPU %, GPU mem, RAM, temps, battery health (+ cycles), loaded model; tok/s hidden until sourced
+- [x] Battery percent omitted (system menu bar already shows it)
+- [x] Missing rows hidden; Quit in popover + right-click Quit menu
+- [x] CLI unchanged
 
-## Not bugs (unchanged)
+## Still open (non-blocking)
 
-- Idle GPU `Tg*` ~5 °C → filter (10,150]; leave it.
-- `disk.used_pct` = container fullness, not `df /` %.
-- `health_pct` = mAh ratio, not System Settings max capacity.
-- Model weight in `gpu_mem_alloc_bytes`, not process `top_mem`.
+- [ ] SMC failed-open latch (`enumerated=true` then nil forever)
+- [ ] xbar `SYSTEMMONITOR_BIN` walk when env is set-but-missing
+- [ ] GPU utilization % via IOReport
+- [ ] tok/s source (proxy / client metrics)
+- [ ] Login item (SMAppService or documented manual)
 
-## Remaining xbar bugs (deferred)
+## Not bugs
 
-- [ ] `system-status.1m.sh` — set-but-missing `SYSTEMMONITOR_BIN` skips upward search.
+- Idle GPU `Tg*` ~5 °C → filter (10,150]
+- `disk.used_pct` = container fullness, not `df /` %
+- `health_pct` = mAh ratio, not System Settings max capacity
+- Model weight in `gpu_mem_alloc_bytes`, not process `top_mem`
 
-## Next: M2 — Native AppKit status item + popover
+---
 
-Plan §8 item 4 target:
-- Status bar icon showing `⚡60% · 58° · <model>` (or red warning on low battery/degraded health)
-- Popover with full metrics: CPU, mem, battery health, top procs, LLM loaded model + GPU busy
-- Login item, idle CPU < ~1%
+### Next (M4+)
 
-**Do not start until Grant says go.**
+History/SQLite/alerts/sparklines; settings; notch/island; optional `:1235` proxy.

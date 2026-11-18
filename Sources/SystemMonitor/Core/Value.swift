@@ -10,7 +10,22 @@ enum Value: Equatable {
     case obj([String: Value])
 
     var double: Double? { if case .num(let d) = self { return d }; return nil }
+    var int: Int? { guard let d = double else { return nil }; return Int(d.rounded()) }
     var string: String? { if case .str(let s) = self { return s }; return nil }
+    var bool: Bool? { if case .bool(let b) = self { return b }; return nil }
+    var array: [Value]? { if case .arr(let a) = self { return a }; return nil }
+}
+
+/// Safely extract a Metrics dictionary from a Value (must be `.obj`).
+func metrics(_ v: Value?) -> [String: Value]? {
+    guard case .obj(let m)? = v else { return nil }
+    return m
+}
+
+/// Safely extract an array of Values from a Value (must be `.arr`).
+func valueArr(_ v: Value?) -> [Value]? {
+    guard case .arr(let a)? = v else { return nil }
+    return a
 }
 
 // Custom Codable on purpose: the synthesized conformance for enums with

@@ -1,19 +1,20 @@
 # SystemMonitor
 
-Local macOS menu-bar monitor + LM Studio awareness (M1 Pro, macOS 27).
+Local macOS menu-bar monitor + LM Studio awareness (M1 Pro).
 
-**Now:** Swift CLI `snapshot --json` + one xbar plugin. **Not started:** native AppKit app (M2+).
+**Now:** icon-only AppKit menu-bar popover (CPU/GPU/RAM/temp/battery health/model; tok/s when available), plus CLI `snapshot --json` and an xbar fallback. No battery % in-app.
 
-Build only on this machine — `.build/` is gitignored. xbar needs a local binary:
+Build only on this machine — `.build/` is gitignored:
 
 ```sh
 swift build
+.build/debug/SystemMonitor              # menu-bar app
 .build/debug/SystemMonitor snapshot --json
 ```
 
 JSON keys (omit on failure): `battery` `cpu` `disk` `gpu` `memory` `network` `processes` `smc` `lmstudio`
 
-- Menu script: `xbar-plugins/system-status.1m.sh` (see that dir’s README)
 - Spec / milestones: `plan.md`
 - Bugs / next: `STATUS.md`
 - Spike traps: `spike/results.md`
+- xbar: `xbar-plugins/`

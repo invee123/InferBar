@@ -9,7 +9,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "SystemMonitor",
-            path: "Sources/SystemMonitor"
+            path: "Sources/SystemMonitor",
+            linkerSettings: [
+                .linkedFramework("AppKit")
+            ]
         )
     ]
 )

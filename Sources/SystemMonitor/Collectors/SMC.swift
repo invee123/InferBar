@@ -14,7 +14,7 @@ func osThermalPressure() -> Int64? {
     var token: Int32 = 0
     let kr = _notifyRegisterCheck("com.apple.system.thermalpressurelevel", &token)
     guard kr == 0, token >= 0 else { return nil }
-    defer { _notifyCancel(token) }
+    defer { _ = _notifyCancel(token) }
     var state: Int64 = 0
     if _notifyGetState(token, &state) == 0 { return state }
     return nil
