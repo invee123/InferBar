@@ -18,6 +18,12 @@ final class NetworkCollector: Collector {
         guard let (rx, tx) = interfaceBytes() else { return nil }
         defer { prevRx = rx; prevTx = tx; prevTime = Date() }
 
+        // Detect 32-bit counter wrap (ifi_ibytes/obytes cap at ~4 GB per boot).
+        // If the new raw value is less than the previous one, a wrap occurred in
+        // between — skip this sample to avoid a ~2^64 spike.
+        if let prx = prevRx, rx < prx { return nil }
+        if let ptx = prevTx, tx < ptx { return nil }
+
         var m: Metrics = [:]
         if let prx = prevRx, let ptx = prevTx, let pt = prevTime {
             let dt = Date().timeIntervalSince(pt)

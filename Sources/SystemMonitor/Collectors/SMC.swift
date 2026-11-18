@@ -6,12 +6,15 @@ import Darwin
 func _notifyRegisterCheck(_ name: UnsafePointer<CChar>?, _ token: UnsafeMutablePointer<Int32>?) -> Int32
 @_silgen_name("notify_get_state")
 func _notifyGetState(_ token: Int32, _ value: UnsafeMutablePointer<Int64>?) -> Int32
+@_silgen_name("notify_cancel")
+func _notifyCancel(_ token: Int32) -> Int32
 
 /// OS thermal pressure level (0 nominal, 1|10 fair, 2|20 serious, 3|30 critical).
 func osThermalPressure() -> Int64? {
     var token: Int32 = 0
     let kr = _notifyRegisterCheck("com.apple.system.thermalpressurelevel", &token)
     guard kr == 0, token >= 0 else { return nil }
+    defer { _notifyCancel(token) }
     var state: Int64 = 0
     if _notifyGetState(token, &state) == 0 { return state }
     return nil

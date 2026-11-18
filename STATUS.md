@@ -2,24 +2,28 @@
 
 M0/M1 done. M2 not started. No tests. `.build/` is gitignored (local builds only).
 
-## Bugs (fix before M2)
+## Bugs fixed for M2
 
-1. `Battery.swift` — string `blobNum` path strips digits; dict path works (~95% health).
-2. `system-status.1m.sh` — set-but-missing `SYSTEMMONITOR_BIN` skips upward search.
-3. `Network.swift` — 32-bit counters widened before subtract; wrap-in-window → ~2^64 spike.
-4. `SMC.swift` — `notify_register_check` never cancelled; failed open latches forever. OK for CLI, bad for long-lived M2.
+- [x] `Battery.swift` — string `blobNum` path: now collects digits/dots instead of stripping them; trailing non-numeric chars also stripped.
+- [x] `Network.swift` — 32-bit counter wrap detection: if new raw value < previous, skip sample to avoid ~2^64 spike.
+- [x] `SMC.swift` — `_notifyCancel` added via `defer` after `notify_register_check`; no more leaked tokens or latched failures in long-lived process.
 
-## Not bugs
+## Not bugs (unchanged)
 
 - Idle GPU `Tg*` ~5 °C → filter (10,150]; leave it.
 - `disk.used_pct` = container fullness, not `df /` %.
 - `health_pct` = mAh ratio, not System Settings max capacity.
 - Model weight in `gpu_mem_alloc_bytes`, not process `top_mem`.
 
-## Next (do in order)
+## Remaining xbar bugs (deferred)
 
-1. Commit `.gitignore` + untrack `.build/` (already staged when you commit).
-2. Fix bugs 2 and 4 (xbar path + SMC notify/open latch).
-3. Fix bug 1 and 3 if touching those collectors.
-4. Eyeball xbar menu icon in the menu bar.
-5. **Stop.** Do not start M2 (AppKit status item) unless Grant says go.
+- [ ] `system-status.1m.sh` — set-but-missing `SYSTEMMONITOR_BIN` skips upward search.
+
+## Next: M2 — Native AppKit status item + popover
+
+Plan §8 item 4 target:
+- Status bar icon showing `⚡60% · 58° · <model>` (or red warning on low battery/degraded health)
+- Popover with full metrics: CPU, mem, battery health, top procs, LLM loaded model + GPU busy
+- Login item, idle CPU < ~1%
+
+**Do not start until Grant says go.**

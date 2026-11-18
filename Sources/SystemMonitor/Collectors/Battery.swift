@@ -30,7 +30,9 @@ final class BatteryCollector: Collector {
                 let needle = "\"\(key)\"="
                 guard let r = blob.range(of: needle) else { return nil }
                 var s = Substring(blob[r.upperBound...])
-                while let c = s.first, c.isNumber || c == "." { s.removeFirst() }
+                while let c = s.first, !c.isNumber && c != "." { s.removeFirst() }
+                // Strip trailing non-numeric chars (usually a closing quote)
+                while s.last.map({ !$0.isNumber && $0 != "." }) ?? false { s.removeLast() }
                 return Double(s)
             default:
                 return nil
