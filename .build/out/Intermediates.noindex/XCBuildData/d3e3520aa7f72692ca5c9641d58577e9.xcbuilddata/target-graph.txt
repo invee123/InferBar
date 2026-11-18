@@ -1,4 +1,0 @@
-Target dependency graph (2 targets)
-Target 'AllExcludingTests' in project 'Aggregate'
-➜ Explicit dependency on target 'SystemMonitor-product' in project 'SystemMonitor'
-Target 'SystemMonitor-product' in project 'SystemMonitor' (no dependencies)
