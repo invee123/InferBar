@@ -7,17 +7,34 @@
 # something needs attention (low battery on battery power, degraded battery
 # health, LM Studio unreachable, or the SystemMonitor binary is missing).
 #
-# Binary resolution: $SYSTEMMONITOR_BIN if set and valid, otherwise
-# <repo>/.build/debug/SystemMonitor (one level up from this script's real dir)
-# — build with `swift build` in the repo root first.
+# Binary resolution (tried in order):
+#   1) $SYSTEMMONITOR_BIN if set and valid
+#   2) Walk upward from script location looking for .build/debug/SystemMonitor
+#      (works whether symlinked from repo or copied to xbar/plugins dir)
+#   3) Common project locations under ~/Projects/
 
 set -u
-date +%H:%M:%S >> /tmp/sm-heartbeat.txt
 if [ -z "${SYSTEMMONITOR_BIN:-}" ] || [ ! -f "${SYSTEMMONITOR_BIN:-/nonexistent}" ]; then
   SELF="$(realpath "$0" 2>/dev/null)"
-  if [ -n "$SELF" ] && [ -f "$(dirname "$SELF")/../.build/debug/SystemMonitor" ]; then
-    export SYSTEMMONITOR_BIN="$(dirname "$SELF")/../.build/debug/SystemMonitor"
+  if [ -n "$SELF" ]; then
+    # Walk upward from the script's directory, checking each parent for .build/debug/SystemMonitor
+    CANDIDATE_DIR="$(dirname "$SELF")"
+    while [ "$CANDIDATE_DIR" != "/" ] && [ -z "${SYSTEMMONITOR_BIN:-}" ]; do
+      if [ -f "${CANDIDATE_DIR}/.build/debug/SystemMonitor" ]; then
+        export SYSTEMMONITOR_BIN="${CANDIDATE_DIR}/.build/debug/SystemMonitor"
+      fi
+      CANDIDATE_DIR="$(dirname "$CANDIDATE_DIR")"
+    done
   fi
+fi
+# Fallback: check common project locations
+if [ -z "${SYSTEMMONITOR_BIN:-}" ] || [ ! -f "${SYSTEMMONITOR_BIN:-/nonexistent}" ]; then
+  for DIR in ~/Projects/SystemMonitor /Users/grant/Projects/SystemMonitor; do
+    if [ -f "${DIR}/.build/debug/SystemMonitor" ]; then
+      export SYSTEMMONITOR_BIN="${DIR}/.build/debug/SystemMonitor"
+      break
+    fi
+  done
 fi
 
 python3 - <<'PYEOF'

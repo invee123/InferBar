@@ -1,0 +1,17 @@
+# SPM / local builds — never commit
+.build/
+.swiftpm/
+
+# Xcode (if opened later)
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+
+# macOS
+.DS_Store
+
+# Editor / local
+*.swp
+*~
+.idea/

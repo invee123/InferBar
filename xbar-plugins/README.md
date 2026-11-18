@@ -1,19 +1,15 @@
-# xbar / SwiftBar plugins
+# xbar plugin
 
-Quick-win menu bar items that ship before the native GUI (plan §8 item 4).
-Self-contained — bash + python3 stdlib only, no dependency on the SPM build.
+`system-status.1m.sh` — refresh every 1m. Runs `.build/debug/SystemMonitor snapshot --json`.
 
-| Plugin | Interval | Shows |
-|---|---|---|
-| `battery-health.sh` | 5 min | Headline = max capacity % as macOS reports it (System Settings → Battery Health). Dropdown: condition, raw mAh ratio, cycles, charge state. Prints nothing on machines without a battery → item hidden. |
-| `lmstudio-status.sh` | 1 min | Server up/down + loaded model(s) with quant/ctx; full model list below. `LMSTUDIO_URL` env overrides the default `http://localhost:1234`. |
-
-## Install (xbar or SwiftBar — neither installed on this machine yet)
+Title: `📊` or red `⚠️` if low battery (≤20% on battery), health <80%, LM Studio missing, or binary/snapshot fail.
 
 ```sh
-mkdir -p "$HOME/Library/Application Support/xbar/plugins"   # xbar's dir; SwiftBar shows its own in preferences
-ln -s "$PWD/battery-health.sh"  "$HOME/Library/Application Support/xbar/plugins/"
-ln -s "$PWD/lmstudio-status.sh" "$HOME/Library/Application Support/xbar/plugins/"
+swift build   # repo root
+mkdir -p "$HOME/Library/Application Support/xbar/plugins"
+ln -sf "$PWD/system-status.1m.sh" "$HOME/Library/Application Support/xbar/plugins/system-status.1m.sh"
 ```
 
-Symlinks keep this repo as the single source of truth. Both apps re-run each plugin on its interval and hide an item that prints nothing.
+Binary search: `$SYSTEMMONITOR_BIN` (must exist) → walk up from script → hardcoded `~/Projects/SystemMonitor/...`. Unset a bad `SYSTEMMONITOR_BIN` or step 2 is skipped.
+
+Env: `LMSTUDIO_URL` (default `http://localhost:1234`). Optional xbar vars file: `system-status.1m.vars.json`.
