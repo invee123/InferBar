@@ -168,12 +168,14 @@ final class PopoverContentViewController: NSViewController {
             }
             return nil
         }
+        // tok/s arrives on the output event, which also clears inference_active —
+        // prefer a fresh rate whenever present (collector already applied TTL).
         let name = shortModelName(fullID)
+        if let tps = lm["tokens_per_sec"]?.double {
+            return String(format: "%@ @ %.1f tok/s", name, tps)
+        }
         if lm["inference_active"]?.bool == true {
-            if let tps = lm["tokens_per_sec"]?.double {
-                return String(format: "%@ @ %.1f tok/s", name, tps)
-            }
-            return name
+            return "\(name) · running"
         }
         return "\(name) · inactive"
     }
