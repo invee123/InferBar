@@ -9,6 +9,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Hide from Dock (menu-bar-only app).
         NSApp.setActivationPolicy(.accessory)
 
+        // Start the LM Studio stream monitor once at launch.
+        // Idempotent — safe if called multiple times or alongside CLI usage.
+        // Defer to next runloop cycle so AppKit is fully initialized first.
+        DispatchQueue.main.async {
+            LMStudioStreamMonitor.shared.startIfNeeded()
+        }
+
         statusItemManager = StatusItemManager()
     }
 

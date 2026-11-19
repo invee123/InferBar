@@ -1,6 +1,6 @@
 import AppKit
 
-/// Compact M3 popover: CPU, GPU, RAM, temp, battery health, model, tok/s.
+/// Compact M3 popover: CPU, GPU, RAM, temp, battery health, model (+ tok/s inline).
 /// Battery percent is intentionally omitted (system menu bar already shows it).
 final class PopoverContentViewController: NSViewController {
 
@@ -8,7 +8,7 @@ final class PopoverContentViewController: NSViewController {
     private let stack = NSStackView()
     private var rowLabels: [String: NSTextField] = [:]
 
-    private let rowOrder = ["cpu", "memory", "gpu", "temp", "battery", "model", "toks"]
+    private let rowOrder = ["cpu", "memory", "gpu", "temp", "battery", "model"]
 
     override func loadView() {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 220))
@@ -73,7 +73,6 @@ final class PopoverContentViewController: NSViewController {
         case "temp": return "Temp"
         case "battery": return "Battery"
         case "model": return "Model"
-        case "toks": return "tok/s"
         default: return key
         }
     }
@@ -85,7 +84,6 @@ final class PopoverContentViewController: NSViewController {
         setRow("temp", text: tempText())
         setRow("battery", text: batteryText())
         setRow("model", text: modelText())
-        setRow("toks", text: toksText())
 
         view.layoutSubtreeIfNeeded()
         let height = max(140, stack.fittingSize.height + 48)
@@ -170,14 +168,14 @@ final class PopoverContentViewController: NSViewController {
             }
             return nil
         }
-        return shortModelName(fullID)
-    }
-
-    private func toksText() -> String? {
-        // Hide until a real source exists (proxy / client metrics).
-        guard let lm = metrics(snapshot["lmstudio"]),
-              let tps = lm["tokens_per_sec"]?.double else { return nil }
-        return String(format: "%.1f", tps)
+        let name = shortModelName(fullID)
+        if lm["inference_active"]?.bool == true {
+            if let tps = lm["tokens_per_sec"]?.double {
+                return String(format: "%@ @ %.1f tok/s", name, tps)
+            }
+            return name
+        }
+        return "\(name) · inactive"
     }
 
     private func shortModelName(_ id: String) -> String {

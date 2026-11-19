@@ -1,0 +1,533 @@
+import Foundation
+
+// MARK: - LMStudioStreamMonitor
+
+/// Reads the NDJSON output of `lms log stream` and keeps a thread-safe snapshot
+/// of live inference metrics (tok/s, TTFT, token counts).
+///
+/// Lifecycle
+/// ─────────
+/// 1. Resolve `lms` binary via PATH → ~/.lmstudio/bin/lms fallback.
+/// 2. Spawn `lms log stream --source model --filter input,output --stats --json`.
+/// 3. Background thread blocks on stdout; parses NDJSON events.
+/// 4. On exit / error: clears perf state, schedules reconnect with backoff
+///    (2 s → 5 s → 15 s → 30 s cap).
+///
+/// Cache
+/// ─────
+/// Writes atomically to ~/Library/Caches/SystemMonitor/lmstudio_stats.json
+/// after every meaningful update so the CLI can read stale-but-fresh data
+/// without spawning its own stream.
+
+final class LMStudioStreamMonitor {
+
+    static let shared = LMStudioStreamMonitor()
+
+    static func debugLog(_ msg: String) {
+        NSLog("%@", "[LMStudioStreamMonitor] \(msg)")
+        let url = URL(fileURLWithPath: "/tmp/lmstudio-stream-debug.log")
+        let line = msg + "\n"
+        if let data = line.data(using: .utf8) {
+            if FileManager.default.fileExists(atPath: url.path),
+               let fh = try? FileHandle(forUpdating: url) {
+                defer { try? fh.close() }
+                _ = try? fh.seekToEnd()
+                try? fh.write(contentsOf: data)
+            } else {
+                try? data.write(to: url)
+            }
+        }
+    }
+
+    // MARK: - Public API
+
+    /// Idempotent start — safe to call from app launch and from first collector poll.
+    func startIfNeeded() {
+        lock.lock(); defer { lock.unlock() }
+        guard !isRunning else { return }
+        isRunning = true
+        Self.debugLog("startIfNeeded — spawning lms log stream")
+        spawnProcessLocked()
+    }
+
+    /// Returns a snapshot of perf metrics, applying TTL rules:
+    /// - If within `statsTTL` seconds of last output → include all fields.
+    /// - If expired but idle (no in-flight) → return nil so UI hides perf fields.
+    /// - Always sets `source = "lms-log-stream"` when perf data is present.
+    ///
+    /// When the monitor subprocess is not running (e.g. CLI one-shot), falls back
+    /// to reading the atomic cache file — useful for snapshot --json without GUI.
+    func snapshotPerf() -> Metrics? {
+        guard isRunning else {
+            return Self.readCache(ttl: statsTTL)
+        }
+
+        lock.lock(); defer { lock.unlock() }
+
+        let now = Date()
+        guard let lastRequestAt = state.lastRequestAt else { return nil }
+        let age = now.timeIntervalSince(lastRequestAt)
+
+        let idleSinceOutput = now.timeIntervalSince(state.lastOutput ?? .distantPast)
+        let isIdle = state.inFlight == 0 || idleSinceOutput > statsTTL
+
+        if age > statsTTL, isIdle { return nil }
+        if age > staleInflightTimeout {
+            state.inFlight = 0
+            state.inferenceActive = false
+            return nil
+        }
+
+        var m: Metrics = [:]
+        if let modelID = state.activeModelID, !modelID.isEmpty {
+            m["active_model_id"] = .str(modelID)
+        }
+        m["inference_active"] = .bool(state.inferenceActive)
+        m["in_flight_requests"] = .num(Double(state.inFlight))
+
+        if state.lastOutput != nil, age <= statsTTL {
+            if let tps = state.tokensPerSec { m["tokens_per_sec"] = .num(rounded(tps, 1)) }
+            if let ttft = state.ttftMs { m["ttft_ms"] = .num(rounded(ttft, 2)) }
+            if let pt = state.promptTokens { m["prompt_tokens"] = .num(Double(pt)) }
+            if let ct = state.completionTokens { m["completion_tokens"] = .num(Double(ct)) }
+        }
+
+        m["last_request_at"] = .str(Self.iso8601(from: lastRequestAt))
+        m["source"] = .str("lms-log-stream")
+        return m
+    }
+
+    // MARK: - Cache path
+
+    private static var cacheDir: URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SystemMonitor")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private static var cacheFile: URL {
+        cacheDir.appendingPathComponent("lmstudio_stats.json")
+    }
+
+    private static func iso8601(from date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+
+    private static func parseISO8601(_ string: String) -> Date? {
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = withFrac.date(from: string) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: string)
+    }
+
+    /// Read the atomic cache file if it exists and is within TTL. Used by CLI one-shot.
+    static func readCache(ttl: TimeInterval = 120) -> Metrics? {
+        let url = cacheFile
+        guard let data = try? Data(contentsOf: url),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+
+        if let ts = obj["last_request_at"] as? String,
+           let date = parseISO8601(ts),
+           Date().timeIntervalSince(date) > ttl {
+            return nil
+        }
+
+        var m: Metrics = [:]
+        if let activeModelID = obj["active_model_id"] as? String { m["active_model_id"] = .str(activeModelID) }
+        if let inferenceActive = obj["inference_active"] as? Bool { m["inference_active"] = .bool(inferenceActive) }
+        if let inFlight = obj["in_flight_requests"] as? Double { m["in_flight_requests"] = .num(inFlight) }
+        if let tps = obj["tokens_per_sec"] as? Double { m["tokens_per_sec"] = .num(rounded(tps, 1)) }
+        if let ttft = obj["ttft_ms"] as? Double { m["ttft_ms"] = .num(rounded(ttft, 2)) }
+        if let pt = obj["prompt_tokens"] as? Double { m["prompt_tokens"] = .num(pt) }
+        if let ct = obj["completion_tokens"] as? Double { m["completion_tokens"] = .num(ct) }
+        if let lra = obj["last_request_at"] as? String { m["last_request_at"] = .str(lra) }
+        if let source = obj["source"] as? String { m["source"] = .str(source) }
+
+        return m.isEmpty ? nil : m
+    }
+
+    private func writeCacheLocked() {
+        guard let data = try? JSONSerialization.data(withJSONObject: state.toDictionary(), options: []) else { return }
+        let url = Self.cacheFile
+        let tmpURL = URL(fileURLWithPath: url.path + ".tmp", isDirectory: false)
+        _ = try? data.write(to: tmpURL)
+        _ = try? FileManager.default.replaceItemAt(url, withItemAt: tmpURL)
+    }
+
+    // MARK: - TTL configuration (env-overridable)
+
+    private let statsTTL: TimeInterval
+    private let staleInflightTimeout: TimeInterval
+
+    init(statsTTL: TimeInterval = 120, staleInflightTimeout: TimeInterval = 180) {
+        self.statsTTL = Double(ProcessInfo.processInfo.environment["LMSTUDIO_STATS_TTL_SEC"] ?? "\(statsTTL)") ?? statsTTL
+        self.staleInflightTimeout = Double(ProcessInfo.processInfo.environment["LMSTUDIO_INFLIGHT_TIMEOUT_SEC"] ?? "\(staleInflightTimeout)") ?? staleInflightTimeout
+    }
+
+    // MARK: - State
+
+    private struct PerfState {
+        var activeModelID: String?
+        var inferenceActive = false
+        var inFlight = 0
+        var tokensPerSec: Double?
+        var ttftMs: Double?
+        var promptTokens: Int?
+        var completionTokens: Int?
+        var lastRequestAt: Date?
+        var lastOutput: Date?
+
+        func toDictionary() -> [String: Any] {
+            var d: [String: Any] = [:]
+            if let activeModelID { d["active_model_id"] = activeModelID }
+            d["inference_active"] = inferenceActive
+            d["in_flight_requests"] = Double(inFlight)
+            if let tokensPerSec { d["tokens_per_sec"] = tokensPerSec }
+            if let ttftMs { d["ttft_ms"] = ttftMs }
+            if let promptTokens { d["prompt_tokens"] = Double(promptTokens) }
+            if let completionTokens { d["completion_tokens"] = Double(completionTokens) }
+            if let lastRequestAt { d["last_request_at"] = LMStudioStreamMonitor.iso8601(from: lastRequestAt) }
+            d["source"] = "lms-log-stream"
+            return d
+        }
+
+        mutating func clearPerf() {
+            activeModelID = nil
+            inferenceActive = false
+            inFlight = 0
+            tokensPerSec = nil
+            ttftMs = nil
+            promptTokens = nil
+            completionTokens = nil
+            lastRequestAt = nil
+            lastOutput = nil
+        }
+    }
+
+    private var state = PerfState()
+    private let lock = NSRecursiveLock()
+    private var isRunning = false
+    private var process: Process?
+    private var pipe: Pipe?
+    private var pipeReader: PipeLineReader?
+    private var reconnectCount = 0
+    private var reconnectTimer: DispatchSourceTimer?
+
+    // MARK: - Subprocess management
+
+    private func resolveLmsPath() -> String? {
+        if let path = ProcessInfo.processInfo.environment["LMSTUDIO_LMS_PATH"],
+           FileManager.default.fileExists(atPath: path) {
+            return path
+        }
+
+        let envPaths = (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
+        for dir in envPaths.split(separator: ":") {
+            let candidate = String(dir) + "/lms"
+            if FileManager.default.fileExists(atPath: candidate) { return candidate }
+        }
+
+        let fallback = NSString(string: "~/.lmstudio/bin/lms").expandingTildeInPath
+        if FileManager.default.fileExists(atPath: fallback) { return fallback }
+
+        Self.debugLog("ERROR: could not find lms binary")
+        return nil
+    }
+
+    /// Caller must hold `lock`.
+    private func spawnProcessLocked() {
+        guard isRunning else { return }
+        killExistingProcessLocked()
+
+        guard let lmsPath = resolveLmsPath() else {
+            isRunning = false
+            return
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: lmsPath)
+        process.arguments = [
+            "log", "stream",
+            "--source", "model",
+            "--filter", "input,output",
+            "--stats",
+            "--json"
+        ]
+
+        let pipe = Pipe()
+        process.standardOutput = pipe
+
+        process.terminationHandler = { [weak self] proc in
+            self?.handleProcessExit(status: proc.terminationStatus)
+        }
+
+        do {
+            try process.run()
+            Self.debugLog("spawned lms pid=\(process.processIdentifier)")
+        } catch {
+            Self.debugLog("ERROR spawning process: \(error)")
+            isRunning = false
+            return
+        }
+
+        self.process = process
+        self.pipe = pipe
+
+        let reader = PipeLineReader(file: pipe.fileHandleForReading)
+        reader.onLine = { [weak self] line in
+            guard !line.isEmpty else { return }
+            self?.handleLine(line)
+        }
+        reader.onEOF = { [weak self] in
+            // Reader hit EOF; process terminationHandler also fires — reconnect is owned there.
+            Self.debugLog("pipe reader EOF")
+            self?.pipeReader = nil
+        }
+        self.pipeReader = reader
+        reader.start()
+    }
+
+    private func killExistingProcessLocked() {
+        pipeReader?.stop()
+        pipeReader = nil
+        if let process, process.isRunning {
+            process.terminationHandler = nil
+            process.terminate()
+        }
+        self.process = nil
+        self.pipe = nil
+    }
+
+    private func handleProcessExit(status: Int32) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        Self.debugLog("lms exited status=\(status)")
+        pipeReader?.stop()
+        pipeReader = nil
+        process = nil
+        pipe = nil
+
+        state.clearPerf()
+        writeCacheLocked()
+
+        guard isRunning else { return }
+        scheduleReconnectLocked()
+    }
+
+    private func scheduleReconnectLocked() {
+        reconnectTimer?.cancel()
+        reconnectTimer = nil
+
+        let backoff: TimeInterval
+        switch reconnectCount {
+        case 0:  backoff = 2
+        case 1:  backoff = 5
+        case 2:  backoff = 15
+        default: backoff = 30
+        }
+        reconnectCount += 1
+        Self.debugLog("reconnect in \(Int(backoff))s (attempt \(reconnectCount))")
+
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + backoff)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); defer { self.lock.unlock() }
+            self.reconnectTimer = nil
+            guard self.isRunning else { return }
+            self.spawnProcessLocked()
+        }
+        reconnectTimer = timer
+        timer.resume()
+    }
+
+    // MARK: - NDJSON parsing & event handling
+
+    private func handleLine(_ line: String) {
+        guard let data = line.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let inner = json["data"] as? [String: Any] else {
+            Self.debugLog("skip unparseable line (\(line.count) chars)")
+            return
+        }
+
+        let eventType = inner["type"] as? String ?? ""
+        let modelID = inner["modelIdentifier"] as? String
+        let now = Date()
+
+        switch eventType {
+        case "llm.prediction.input":
+            handleInput(modelID: modelID, now: now)
+        case "llm.prediction.output":
+            handleOutput(inner: inner, modelID: modelID, now: now)
+        default:
+            break
+        }
+    }
+
+    private func handleInput(modelID: String?, now: Date) {
+        lock.lock(); defer { lock.unlock() }
+
+        reconnectCount = 0
+        state.inFlight += 1
+        if let model = modelID, !model.isEmpty {
+            state.activeModelID = model
+        }
+        state.inferenceActive = true
+        state.lastRequestAt = now
+        writeCacheLocked()
+        Self.debugLog("input model=\(modelID ?? "?") inFlight=\(state.inFlight)")
+    }
+
+    private func handleOutput(inner: [String: Any], modelID: String?, now: Date) {
+        lock.lock(); defer { lock.unlock() }
+
+        reconnectCount = 0
+        state.inFlight = max(0, state.inFlight - 1)
+
+        if let model = modelID, !model.isEmpty {
+            state.activeModelID = model
+        }
+
+        guard let stats = inner["stats"] as? [String: Any] else {
+            state.inferenceActive = state.inFlight > 0
+            state.lastRequestAt = now
+            writeCacheLocked()
+            Self.debugLog("output without stats model=\(modelID ?? "?")")
+            return
+        }
+
+        if let tps = (stats["tokensPerSecond"] as? Double) ?? (stats["tokens_per_second"] as? Double) {
+            state.tokensPerSec = tps
+        }
+        if let ttftSec = (stats["timeToFirstTokenSec"] as? Double) ?? (stats["ttft_sec"] as? Double) {
+            state.ttftMs = ttftSec * 1000.0
+        }
+        if let pt = (stats["promptTokensCount"] as? Int)
+            ?? (stats["promptTokensCount"] as? Double).map({ Int($0) })
+            ?? (stats["prompt_tokens_count"] as? Int) {
+            state.promptTokens = pt
+        }
+        if let ct = (stats["predictedTokensCount"] as? Int)
+            ?? (stats["predictedTokensCount"] as? Double).map({ Int($0) })
+            ?? (stats["completion_tokens"] as? Int) {
+            state.completionTokens = ct
+        }
+
+        if let totalTime = stats["totalTimeSec"] as? Double, totalTime > staleInflightTimeout {
+            state.inFlight = 0
+        }
+
+        state.inferenceActive = state.inFlight > 0
+        state.lastOutput = now
+        state.lastRequestAt = now
+        writeCacheLocked()
+
+        let tps = state.tokensPerSec.map { String(format: "%.1f" , $0) } ?? "?"
+        Self.debugLog("output model=\(modelID ?? "?") tps=\(tps) inFlight=\(state.inFlight)")
+    }
+}
+
+// MARK: - Pipe reader
+
+/// Reads NDJSON lines from a pipe on a background queue.
+///
+/// LM Studio prompts can exceed the ~16 KiB pipe read size, and assistant text
+/// can contain raw `0x0a` bytes inside JSON strings. This reader:
+/// - Accumulates a raw `Data` buffer across partial reads (no UTF-8 drop)
+/// - Only splits on unquoted `0x0a` (quote/escape aware at the byte level)
+/// - Keeps reading until a complete line exists or the pipe hits EOF
+final class PipeLineReader {
+    private let file: FileHandle
+    private var buffer = Data()
+    private let queue = DispatchQueue(label: "com.systemmonitor.pipe-reader")
+    private var stopped = false
+
+    var onLine: ((String) -> Void)?
+    var onEOF: (() -> Void)?
+
+    init(file: FileHandle) {
+        self.file = file
+    }
+
+    func start() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            while !self.stopped {
+                if let line = self.readNextLine() {
+                    self.onLine?(line)
+                } else {
+                    break
+                }
+            }
+            if !self.stopped {
+                self.onEOF?()
+            }
+        }
+    }
+
+    func stop() {
+        stopped = true
+        try? file.close()
+    }
+
+    /// Blocks until a complete NDJSON line is available, or returns nil on EOF.
+    private func readNextLine() -> String? {
+        while !stopped {
+            if let (line, consumed) = extractCompleteLine() {
+                buffer.removeSubrange(0..<consumed)
+                return line
+            }
+
+            let chunk = file.availableData
+            if chunk.isEmpty {
+                // True EOF — discard any incomplete trailing buffer.
+                if !buffer.isEmpty {
+                    LMStudioStreamMonitor.debugLog(
+                        "EOF with \(buffer.count) leftover bytes (incomplete line discarded)"
+                    )
+                }
+                return nil
+            }
+            buffer.append(chunk)
+        }
+        return nil
+    }
+
+    /// Scan for the first newline that is not inside a JSON string.
+    /// JSON structural bytes (`"`, `\`, `\n`) are ASCII, so byte-wise scanning is safe
+    /// even when a UTF-8 codepoint is split across pipe chunks.
+    private func extractCompleteLine() -> (String, Int)? {
+        var inQuotes = false
+        var escapeNext = false
+
+        for i in 0..<buffer.count {
+            let b = buffer[i]
+            if escapeNext {
+                escapeNext = false
+                continue
+            }
+            if b == 0x5C && inQuotes { // backslash
+                escapeNext = true
+                continue
+            }
+            if b == 0x22 { // double-quote
+                inQuotes.toggle()
+                continue
+            }
+            if b == 0x0A && !inQuotes {
+                let lineData = buffer.prefix(i)
+                let line = String(data: lineData, encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return (line, i + 1)
+            }
+        }
+        return nil
+    }
+}
