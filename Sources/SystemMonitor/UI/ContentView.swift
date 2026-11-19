@@ -176,15 +176,37 @@ final class PopoverContentViewController: NSViewController {
             }
             return nil
         }
-        let name = shortModelName(fullID)
-        if let tps = lm["tokens_per_sec"]?.double {
-            return ModelDisplay(primary: name, detail: String(format: "%.1f tok/s", tps), accent: .emphasis)
+        // Prefer stream's active model when present (Hermes may not be models[0]).
+        let name: String
+        if let active = lm["active_model_id"]?.string, !active.isEmpty {
+            name = shortModelName(active)
+        } else {
+            name = shortModelName(fullID)
         }
+        let rates = rateDetail(lm)
+        // Prefer Running while in flight (incl. buffering a huge Hermes input line).
         if lm["inference_active"]?.bool == true {
+            if let rates {
+                return ModelDisplay(primary: name, detail: "Running · \(rates)", accent: .emphasis)
+            }
             return ModelDisplay(primary: name, detail: "Running", accent: .emphasis)
         }
-        // Model is loaded; missing tok/s just means no fresh stream stats (TTL / idle).
+        if let rates {
+            return ModelDisplay(primary: name, detail: rates, accent: .emphasis)
+        }
+        // Model is loaded; missing rates means no stream stats yet this session.
         return ModelDisplay(primary: name, detail: "Loaded", accent: .muted)
+    }
+
+    /// `Read <num> · Write <num>`; N/A when a side isn't available yet.
+    /// Read ≈ promptTokens/TTFT; Write = LM Studio decode rate.
+    private func rateDetail(_ lm: [String: Value]) -> String? {
+        let read = lm["prompt_tokens_per_sec"]?.double
+        let write = lm["tokens_per_sec"]?.double
+        guard read != nil || write != nil else { return nil }
+        let readText = read.map { String(format: "%.0f", $0) } ?? "N/A"
+        let writeText = write.map { String(format: "%.1f", $0) } ?? "N/A"
+        return "Read \(readText) · Write \(writeText)"
     }
 
     private func cpuText() -> String? {

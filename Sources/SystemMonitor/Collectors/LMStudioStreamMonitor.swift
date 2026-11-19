@@ -46,47 +46,78 @@ final class LMStudioStreamMonitor {
         lock.lock(); defer { lock.unlock() }
         guard !isRunning else { return }
         isRunning = true
+        hydrateFromCacheLocked()
         Self.debugLog("startIfNeeded — spawning lms log stream")
         spawnProcessLocked()
     }
 
-    /// Returns a snapshot of perf metrics, applying TTL rules:
-    /// - If within `statsTTL` seconds of last output → include all fields.
-    /// - If expired but idle (no in-flight) → return nil so UI hides perf fields.
-    /// - Always sets `source = "lms-log-stream"` when perf data is present.
-    ///
-    /// When the monitor subprocess is not running (e.g. CLI one-shot), falls back
-    /// to reading the atomic cache file — useful for snapshot --json without GUI.
-    func snapshotPerf() -> Metrics? {
-        guard isRunning else {
-            return Self.readCache(ttl: statsTTL)
+    /// Seed in-memory rates from disk so the popover isn't blank after relaunch.
+    private func hydrateFromCacheLocked() {
+        let url = Self.cacheFile
+        guard let data = try? Data(contentsOf: url),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        if let ts = obj["last_request_at"] as? String, let date = Self.parseISO8601(ts) {
+            if Date().timeIntervalSince(date) > rateDisplayTTL { return }
+            state.lastRequestAt = date
+            state.lastOutput = date
         }
+        if let id = obj["active_model_id"] as? String { state.activeModelID = id }
+        if let tps = obj["tokens_per_sec"] as? Double { state.tokensPerSec = tps }
+        if let ptps = obj["prompt_tokens_per_sec"] as? Double { state.promptTokensPerSec = ptps }
+        if let ttft = obj["ttft_ms"] as? Double { state.ttftMs = ttft }
+        if let pt = obj["prompt_tokens"] as? Double { state.promptTokens = Int(pt) }
+        if let ct = obj["completion_tokens"] as? Double { state.completionTokens = Int(ct) }
+        if state.promptTokensPerSec == nil,
+           let pt = state.promptTokens, let ttftMs = state.ttftMs, ttftMs > 1 {
+            state.promptTokensPerSec = Double(pt) / (ttftMs / 1000.0)
+        }
+        state.inferenceActive = false
+        state.inFlight = 0
+    }
 
-        lock.lock(); defer { lock.unlock() }
+    /// Returns a snapshot of perf metrics.
+    ///
+    /// - `statsTTL` (default 120s): window where `inference_active` can stay true when idle.
+    /// - `rateDisplayTTL` (default 30m): how long last read/out rates stay visible after idle.
+    /// - GUI falls back to the on-disk cache when in-memory state is empty (e.g. just relaunched).
+    func snapshotPerf() -> Metrics? {
+        lock.lock()
+        let live = buildLiveSnapshotLocked(now: Date())
+        lock.unlock()
 
-        let now = Date()
+        if let live { return live }
+
+        // Memory empty/expired — still show last rates from cache after relaunch.
+        return Self.readCache(ttl: rateDisplayTTL)
+    }
+
+    /// Caller must hold `lock` for the in-memory branch.
+    private func buildLiveSnapshotLocked(now: Date) -> Metrics? {
+        guard isRunning else { return nil }
         guard let lastRequestAt = state.lastRequestAt else { return nil }
         let age = now.timeIntervalSince(lastRequestAt)
 
-        let idleSinceOutput = now.timeIntervalSince(state.lastOutput ?? .distantPast)
-        let isIdle = state.inFlight == 0 || idleSinceOutput > statsTTL
-
-        if age > statsTTL, isIdle { return nil }
         if age > staleInflightTimeout {
             state.inFlight = 0
             state.inferenceActive = false
-            return nil
         }
+        // Drop everything after the long display window.
+        if age > rateDisplayTTL { return nil }
+
+        let idleSinceOutput = now.timeIntervalSince(state.lastOutput ?? .distantPast)
+        let freshlyActive = state.inferenceActive && (state.inFlight > 0 || idleSinceOutput <= statsTTL)
 
         var m: Metrics = [:]
         if let modelID = state.activeModelID, !modelID.isEmpty {
             m["active_model_id"] = .str(modelID)
         }
-        m["inference_active"] = .bool(state.inferenceActive)
+        m["inference_active"] = .bool(freshlyActive)
         m["in_flight_requests"] = .num(Double(state.inFlight))
 
-        if state.lastOutput != nil, age <= statsTTL {
+        // Keep last read/out rates visible for rateDisplayTTL (not just statsTTL).
+        if state.lastOutput != nil {
             if let tps = state.tokensPerSec { m["tokens_per_sec"] = .num(rounded(tps, 1)) }
+            if let ptps = state.promptTokensPerSec { m["prompt_tokens_per_sec"] = .num(rounded(ptps, 1)) }
             if let ttft = state.ttftMs { m["ttft_ms"] = .num(rounded(ttft, 2)) }
             if let pt = state.promptTokens { m["prompt_tokens"] = .num(Double(pt)) }
             if let ct = state.completionTokens { m["completion_tokens"] = .num(Double(ct)) }
@@ -142,6 +173,12 @@ final class LMStudioStreamMonitor {
         if let inferenceActive = obj["inference_active"] as? Bool { m["inference_active"] = .bool(inferenceActive) }
         if let inFlight = obj["in_flight_requests"] as? Double { m["in_flight_requests"] = .num(inFlight) }
         if let tps = obj["tokens_per_sec"] as? Double { m["tokens_per_sec"] = .num(rounded(tps, 1)) }
+        if let ptps = obj["prompt_tokens_per_sec"] as? Double {
+            m["prompt_tokens_per_sec"] = .num(rounded(ptps, 1))
+        } else if let pt = obj["prompt_tokens"] as? Double,
+                  let ttft = obj["ttft_ms"] as? Double, ttft > 1 {
+            m["prompt_tokens_per_sec"] = .num(rounded(pt / (ttft / 1000.0), 1))
+        }
         if let ttft = obj["ttft_ms"] as? Double { m["ttft_ms"] = .num(rounded(ttft, 2)) }
         if let pt = obj["prompt_tokens"] as? Double { m["prompt_tokens"] = .num(pt) }
         if let ct = obj["completion_tokens"] as? Double { m["completion_tokens"] = .num(ct) }
@@ -162,10 +199,16 @@ final class LMStudioStreamMonitor {
     // MARK: - TTL configuration (env-overridable)
 
     private let statsTTL: TimeInterval
+    private let rateDisplayTTL: TimeInterval
     private let staleInflightTimeout: TimeInterval
 
-    init(statsTTL: TimeInterval = 120, staleInflightTimeout: TimeInterval = 180) {
+    init(
+        statsTTL: TimeInterval = 120,
+        rateDisplayTTL: TimeInterval = 1800,
+        staleInflightTimeout: TimeInterval = 180
+    ) {
         self.statsTTL = Double(ProcessInfo.processInfo.environment["LMSTUDIO_STATS_TTL_SEC"] ?? "\(statsTTL)") ?? statsTTL
+        self.rateDisplayTTL = Double(ProcessInfo.processInfo.environment["LMSTUDIO_RATE_DISPLAY_TTL_SEC"] ?? "\(rateDisplayTTL)") ?? rateDisplayTTL
         self.staleInflightTimeout = Double(ProcessInfo.processInfo.environment["LMSTUDIO_INFLIGHT_TIMEOUT_SEC"] ?? "\(staleInflightTimeout)") ?? staleInflightTimeout
     }
 
@@ -175,7 +218,10 @@ final class LMStudioStreamMonitor {
         var activeModelID: String?
         var inferenceActive = false
         var inFlight = 0
+        /// Decode / generation rate from LM Studio `tokensPerSecond`.
         var tokensPerSec: Double?
+        /// Prefill / prompt-read estimate: promptTokensCount / timeToFirstTokenSec.
+        var promptTokensPerSec: Double?
         var ttftMs: Double?
         var promptTokens: Int?
         var completionTokens: Int?
@@ -188,6 +234,7 @@ final class LMStudioStreamMonitor {
             d["inference_active"] = inferenceActive
             d["in_flight_requests"] = Double(inFlight)
             if let tokensPerSec { d["tokens_per_sec"] = tokensPerSec }
+            if let promptTokensPerSec { d["prompt_tokens_per_sec"] = promptTokensPerSec }
             if let ttftMs { d["ttft_ms"] = ttftMs }
             if let promptTokens { d["prompt_tokens"] = Double(promptTokens) }
             if let completionTokens { d["completion_tokens"] = Double(completionTokens) }
@@ -201,6 +248,7 @@ final class LMStudioStreamMonitor {
             inferenceActive = false
             inFlight = 0
             tokensPerSec = nil
+            promptTokensPerSec = nil
             ttftMs = nil
             promptTokens = nil
             completionTokens = nil
@@ -283,6 +331,11 @@ final class LMStudioStreamMonitor {
         reader.onLine = { [weak self] line in
             guard !line.isEmpty else { return }
             self?.handleLine(line)
+        }
+        // Hermes prompts are huge NDJSON lines — mark Running as soon as we see
+        // the input type in a partial buffer, before the line is complete.
+        reader.onPartialInput = { [weak self] in
+            self?.handlePartialInput()
         }
         reader.onEOF = { [weak self] in
             // Reader hit EOF; process terminationHandler also fires — reconnect is owned there.
@@ -489,6 +542,20 @@ final class LMStudioStreamMonitor {
         return ["data": data]
     }
 
+    /// Fired while a huge `llm.prediction.input` line is still buffering.
+    /// Sets Running immediately without bumping in-flight (full input does that).
+    private func handlePartialInput() {
+        lock.lock(); defer { lock.unlock() }
+        reconnectCount = 0
+        let already = state.inferenceActive
+        state.inferenceActive = true
+        state.lastRequestAt = Date()
+        writeCacheLocked()
+        if !already {
+            Self.debugLog("partial input — marking inference active early")
+        }
+    }
+
     private func handleInput(modelID: String?, now: Date) {
         lock.lock(); defer { lock.unlock() }
 
@@ -524,7 +591,8 @@ final class LMStudioStreamMonitor {
         if let tps = (stats["tokensPerSecond"] as? Double) ?? (stats["tokens_per_second"] as? Double) {
             state.tokensPerSec = tps
         }
-        if let ttftSec = (stats["timeToFirstTokenSec"] as? Double) ?? (stats["ttft_sec"] as? Double) {
+        let ttftSec = (stats["timeToFirstTokenSec"] as? Double) ?? (stats["ttft_sec"] as? Double)
+        if let ttftSec {
             state.ttftMs = ttftSec * 1000.0
         }
         if let pt = (stats["promptTokensCount"] as? Int)
@@ -537,6 +605,12 @@ final class LMStudioStreamMonitor {
             ?? (stats["completion_tokens"] as? Int) {
             state.completionTokens = ct
         }
+        // Reading/prefill tok/s isn't a separate LMS field — estimate from prompt size / TTFT.
+        if let pt = state.promptTokens, let ttftSec, ttftSec > 0.001 {
+            state.promptTokensPerSec = Double(pt) / ttftSec
+        } else {
+            state.promptTokensPerSec = nil
+        }
 
         if let totalTime = stats["totalTimeSec"] as? Double, totalTime > staleInflightTimeout {
             state.inFlight = 0
@@ -547,8 +621,9 @@ final class LMStudioStreamMonitor {
         state.lastRequestAt = now
         writeCacheLocked()
 
-        let tps = state.tokensPerSec.map { String(format: "%.1f" , $0) } ?? "?"
-        Self.debugLog("output model=\(modelID ?? "?") tps=\(tps) inFlight=\(state.inFlight)")
+        let out = state.tokensPerSec.map { String(format: "%.1f", $0) } ?? "?"
+        let read = state.promptTokensPerSec.map { String(format: "%.0f", $0) } ?? "?"
+        Self.debugLog("output model=\(modelID ?? "?") read=\(read) out=\(out) inFlight=\(state.inFlight)")
     }
 }
 
@@ -566,8 +641,15 @@ final class PipeLineReader {
     private var buffer = Data()
     private let queue = DispatchQueue(label: "com.systemmonitor.pipe-reader")
     private var stopped = false
+    /// Only signal once per incomplete line so we don't spam the monitor.
+    private var signaledPartialInput = false
+
+    /// ASCII needle for `"type":"llm.prediction.input"` (no spaces — matches LM Studio NDJSON).
+    private static let inputTypeNeedle = Data("\"type\":\"llm.prediction.input\"".utf8)
 
     var onLine: ((String) -> Void)?
+    /// Called when a partial buffer contains an input event type (line not finished yet).
+    var onPartialInput: (() -> Void)?
     var onEOF: (() -> Void)?
 
     init(file: FileHandle) {
@@ -600,6 +682,7 @@ final class PipeLineReader {
         while !stopped {
             if let (line, consumed) = extractCompleteLine() {
                 buffer.removeSubrange(0..<consumed)
+                signaledPartialInput = false
                 return line
             }
 
@@ -614,8 +697,16 @@ final class PipeLineReader {
                 return nil
             }
             buffer.append(chunk)
+            maybeSignalPartialInput()
         }
         return nil
+    }
+
+    private func maybeSignalPartialInput() {
+        guard !signaledPartialInput else { return }
+        guard buffer.range(of: Self.inputTypeNeedle) != nil else { return }
+        signaledPartialInput = true
+        onPartialInput?()
     }
 
     /// Scan for the first newline that is not inside a JSON string.
