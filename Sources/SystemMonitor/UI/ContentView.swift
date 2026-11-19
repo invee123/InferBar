@@ -183,7 +183,8 @@ final class PopoverContentViewController: NSViewController {
         if lm["inference_active"]?.bool == true {
             return ModelDisplay(primary: name, detail: "Running", accent: .emphasis)
         }
-        return ModelDisplay(primary: name, detail: "Inactive", accent: .muted)
+        // Model is loaded; missing tok/s just means no fresh stream stats (TTL / idle).
+        return ModelDisplay(primary: name, detail: "Loaded", accent: .muted)
     }
 
     private func cpuText() -> String? {

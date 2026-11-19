@@ -243,6 +243,7 @@ final class LMStudioStreamMonitor {
     private func spawnProcessLocked() {
         guard isRunning else { return }
         killExistingProcessLocked()
+        reapOrphanedLmsStreams()
 
         guard let lmsPath = resolveLmsPath() else {
             isRunning = false
@@ -303,6 +304,17 @@ final class LMStudioStreamMonitor {
         self.pipe = nil
     }
 
+    /// Previous SystemMonitor launches often left `lms log stream` orphans behind.
+    private func reapOrphanedLmsStreams() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        task.arguments = ["-f", "lms log stream --source model --filter input,output --stats --json"]
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        try? task.run()
+        task.waitUntilExit()
+    }
+
     private func handleProcessExit(status: Int32) {
         lock.lock()
         defer { lock.unlock() }
@@ -350,8 +362,7 @@ final class LMStudioStreamMonitor {
     // MARK: - NDJSON parsing & event handling
 
     private func handleLine(_ line: String) {
-        guard let data = line.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let json = Self.parseEventJSON(line),
               let inner = json["data"] as? [String: Any] else {
             Self.debugLog("skip unparseable line (\(line.count) chars)")
             return
@@ -369,6 +380,113 @@ final class LMStudioStreamMonitor {
         default:
             break
         }
+    }
+
+    /// Hermes/agent prompts often embed raw control chars or broken escapes in
+    /// `input`/`output`, so full JSONSerialization fails. We only need type,
+    /// model id, and stats — strip heavy string fields, then parse.
+    private static func parseEventJSON(_ line: String) -> [String: Any]? {
+        if let data = line.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            return json
+        }
+
+        let stripped = stripHeavyJSONStrings(line)
+        if let data = stripped.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            debugLog("parsed after stripping heavy fields (\(line.count)→\(stripped.count) chars)")
+            return json
+        }
+
+        if let skeleton = parseEventSkeleton(stripped) {
+            debugLog("parsed via skeleton fallback (\(line.count) chars)")
+            return skeleton
+        }
+        return nil
+    }
+
+    /// Blank `input` / `output` / `modelPath` string values (quote-aware).
+    private static func stripHeavyJSONStrings(_ line: String) -> String {
+        var result = line
+        for key in ["input", "output", "modelPath"] {
+            result = blankJSONStringField(result, key: key)
+        }
+        return result
+    }
+
+    private static func blankJSONStringField(_ json: String, key: String) -> String {
+        let needle = "\"\(key)\""
+        guard let keyRange = json.range(of: needle) else { return json }
+        var i = keyRange.upperBound
+        while i < json.endIndex, json[i].isWhitespace { i = json.index(after: i) }
+        guard i < json.endIndex, json[i] == ":" else { return json }
+        i = json.index(after: i)
+        while i < json.endIndex, json[i].isWhitespace { i = json.index(after: i) }
+        guard i < json.endIndex, json[i] == "\"" else { return json }
+
+        let valueStart = i
+        i = json.index(after: i)
+        var escape = false
+        while i < json.endIndex {
+            let c = json[i]
+            if escape {
+                escape = false
+                i = json.index(after: i)
+                continue
+            }
+            if c == "\\" {
+                escape = true
+                i = json.index(after: i)
+                continue
+            }
+            if c == "\"" {
+                let valueEnd = json.index(after: i)
+                return String(json[..<valueStart]) + "\"\"" + String(json[valueEnd...])
+            }
+            i = json.index(after: i)
+        }
+        return json
+    }
+
+    /// Last-resort field scrape on a stripped line (no huge string payloads).
+    private static func parseEventSkeleton(_ line: String) -> [String: Any]? {
+        func capture(_ pattern: String) -> String? {
+            guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+            let range = NSRange(line.startIndex..., in: line)
+            guard let match = re.firstMatch(in: line, range: range),
+                  match.numberOfRanges > 1,
+                  let r = Range(match.range(at: 1), in: line) else { return nil }
+            return String(line[r])
+        }
+
+        guard let type = capture("\"type\"\\s*:\\s*\"(llm\\.prediction\\.(?:input|output))\"") else {
+            return nil
+        }
+        var data: [String: Any] = ["type": type]
+        if let modelID = capture("\"modelIdentifier\"\\s*:\\s*\"([^\"]+)\"" ) {
+            data["modelIdentifier"] = modelID
+        }
+        if type == "llm.prediction.output" {
+            var stats: [String: Any] = [:]
+            if let tps = capture("\"tokensPerSecond\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)"),
+               let v = Double(tps) {
+                stats["tokensPerSecond"] = v
+            }
+            if let ttft = capture("\"timeToFirstTokenSec\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)"),
+               let v = Double(ttft) {
+                stats["timeToFirstTokenSec"] = v
+            }
+            if let pt = capture("\"promptTokensCount\"\\s*:\\s*([0-9]+)"),
+               let v = Int(pt) {
+                stats["promptTokensCount"] = v
+            }
+            if let ct = capture("\"predictedTokensCount\"\\s*:\\s*([0-9]+)"),
+               let v = Int(ct) {
+                stats["predictedTokensCount"] = v
+            }
+            if !stats.isEmpty { data["stats"] = stats }
+        }
+        return ["data": data]
     }
 
     private func handleInput(modelID: String?, now: Date) {
