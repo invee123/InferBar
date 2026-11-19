@@ -97,15 +97,17 @@ final class LMStudioStreamMonitor {
         guard let lastRequestAt = state.lastRequestAt else { return nil }
         let age = now.timeIntervalSince(lastRequestAt)
 
-        if age > staleInflightTimeout {
+        if age > staleInflightTimeout, state.inFlight > 0 || state.inferenceActive {
             state.inFlight = 0
             state.inferenceActive = false
+            writeCacheLocked()
         }
         // Drop everything after the long display window.
         if age > rateDisplayTTL { return nil }
 
-        let idleSinceOutput = now.timeIntervalSince(state.lastOutput ?? .distantPast)
-        let freshlyActive = state.inferenceActive && (state.inFlight > 0 || idleSinceOutput <= statsTTL)
+        // Trust inferenceActive from partial/full input; don't require inFlight
+        // (partial input sets active before inFlight bumps).
+        let freshlyActive = state.inferenceActive || state.inFlight > 0
 
         var m: Metrics = [:]
         if let modelID = state.activeModelID, !modelID.isEmpty {
@@ -115,13 +117,11 @@ final class LMStudioStreamMonitor {
         m["in_flight_requests"] = .num(Double(state.inFlight))
 
         // Keep last read/out rates visible for rateDisplayTTL (not just statsTTL).
-        if state.lastOutput != nil {
-            if let tps = state.tokensPerSec { m["tokens_per_sec"] = .num(rounded(tps, 1)) }
-            if let ptps = state.promptTokensPerSec { m["prompt_tokens_per_sec"] = .num(rounded(ptps, 1)) }
-            if let ttft = state.ttftMs { m["ttft_ms"] = .num(rounded(ttft, 2)) }
-            if let pt = state.promptTokens { m["prompt_tokens"] = .num(Double(pt)) }
-            if let ct = state.completionTokens { m["completion_tokens"] = .num(Double(ct)) }
-        }
+        if let tps = state.tokensPerSec { m["tokens_per_sec"] = .num(rounded(tps, 1)) }
+        if let ptps = state.promptTokensPerSec { m["prompt_tokens_per_sec"] = .num(rounded(ptps, 1)) }
+        if let ttft = state.ttftMs { m["ttft_ms"] = .num(rounded(ttft, 2)) }
+        if let pt = state.promptTokens { m["prompt_tokens"] = .num(Double(pt)) }
+        if let ct = state.completionTokens { m["completion_tokens"] = .num(Double(ct)) }
 
         m["last_request_at"] = .str(Self.iso8601(from: lastRequestAt))
         m["source"] = .str("lms-log-stream")
@@ -550,10 +550,21 @@ final class LMStudioStreamMonitor {
         let already = state.inferenceActive
         state.inferenceActive = true
         state.lastRequestAt = Date()
-        writeCacheLocked()
+        // Clear stale rates so the UI doesn't look frozen on the previous turn.
         if !already {
+            clearRatesLocked()
             Self.debugLog("partial input — marking inference active early")
         }
+        writeCacheLocked()
+    }
+
+    private func clearRatesLocked() {
+        state.tokensPerSec = nil
+        state.promptTokensPerSec = nil
+        state.ttftMs = nil
+        state.promptTokens = nil
+        state.completionTokens = nil
+        state.lastOutput = nil
     }
 
     private func handleInput(modelID: String?, now: Date) {
@@ -566,6 +577,10 @@ final class LMStudioStreamMonitor {
         }
         state.inferenceActive = true
         state.lastRequestAt = now
+        // New turn — don't keep previous Read/Write until this turn's output arrives.
+        if state.inFlight == 1 {
+            clearRatesLocked()
+        }
         writeCacheLocked()
         Self.debugLog("input model=\(modelID ?? "?") inFlight=\(state.inFlight)")
     }
@@ -709,10 +724,14 @@ final class PipeLineReader {
         onPartialInput?()
     }
 
-    /// Scan for the first newline that is not inside a JSON string.
-    /// JSON structural bytes (`"`, `\`, `\n`) are ASCII, so byte-wise scanning is safe
-    /// even when a UTF-8 codepoint is split across pipe chunks.
+    /// Prefer an unquoted newline; also finish a top-level `{...}` when the closing
+    /// brace arrives (LMS sometimes delays the trailing `\n` on huge Hermes events).
     private func extractCompleteLine() -> (String, Int)? {
+        if let viaNewline = extractViaUnquotedNewline() { return viaNewline }
+        return extractViaJSONObject()
+    }
+
+    private func extractViaUnquotedNewline() -> (String, Int)? {
         var inQuotes = false
         var escapeNext = false
 
@@ -722,21 +741,63 @@ final class PipeLineReader {
                 escapeNext = false
                 continue
             }
-            if b == 0x5C && inQuotes { // backslash
+            if b == 0x5C && inQuotes {
                 escapeNext = true
                 continue
             }
-            if b == 0x22 { // double-quote
+            if b == 0x22 {
                 inQuotes.toggle()
                 continue
             }
             if b == 0x0A && !inQuotes {
-                let lineData = buffer.prefix(i)
-                let line = String(data: lineData, encoding: .utf8)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                return (line, i + 1)
+                return sliceLine(endExclusive: i, consumed: i + 1)
             }
         }
         return nil
+    }
+
+    private func extractViaJSONObject() -> (String, Int)? {
+        var inQuotes = false
+        var escapeNext = false
+        var depth = 0
+        var started = false
+
+        for i in 0..<buffer.count {
+            let b = buffer[i]
+            if escapeNext {
+                escapeNext = false
+                continue
+            }
+            if b == 0x5C && inQuotes {
+                escapeNext = true
+                continue
+            }
+            if b == 0x22 {
+                inQuotes.toggle()
+                continue
+            }
+            guard !inQuotes else { continue }
+            if b == 0x7B { // {
+                depth += 1
+                started = true
+            } else if b == 0x7D { // }
+                depth -= 1
+                if started, depth == 0 {
+                    var consumed = i + 1
+                    if consumed < buffer.count, buffer[consumed] == 0x0A {
+                        consumed += 1
+                    }
+                    return sliceLine(endExclusive: i + 1, consumed: consumed)
+                }
+            }
+        }
+        return nil
+    }
+
+    private func sliceLine(endExclusive: Int, consumed: Int) -> (String, Int)? {
+        let lineData = buffer.prefix(endExclusive)
+        let line = String(data: lineData, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (line, consumed)
     }
 }

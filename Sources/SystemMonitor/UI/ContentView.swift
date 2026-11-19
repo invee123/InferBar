@@ -183,13 +183,11 @@ final class PopoverContentViewController: NSViewController {
         } else {
             name = shortModelName(fullID)
         }
-        let rates = rateDetail(lm)
+        let rates = rateDetail(lm, allowEmpty: false)
         // Prefer Running while in flight (incl. buffering a huge Hermes input line).
         if lm["inference_active"]?.bool == true {
-            if let rates {
-                return ModelDisplay(primary: name, detail: "Running · \(rates)", accent: .emphasis)
-            }
-            return ModelDisplay(primary: name, detail: "Running", accent: .emphasis)
+            let shown = rates ?? rateDetail(lm, allowEmpty: true)!
+            return ModelDisplay(primary: name, detail: "Running · \(shown)", accent: .emphasis)
         }
         if let rates {
             return ModelDisplay(primary: name, detail: rates, accent: .emphasis)
@@ -200,10 +198,10 @@ final class PopoverContentViewController: NSViewController {
 
     /// `Read <num> · Write <num>`; N/A when a side isn't available yet.
     /// Read ≈ promptTokens/TTFT; Write = LM Studio decode rate.
-    private func rateDetail(_ lm: [String: Value]) -> String? {
+    private func rateDetail(_ lm: [String: Value], allowEmpty: Bool) -> String? {
         let read = lm["prompt_tokens_per_sec"]?.double
         let write = lm["tokens_per_sec"]?.double
-        guard read != nil || write != nil else { return nil }
+        if read == nil, write == nil, !allowEmpty { return nil }
         let readText = read.map { String(format: "%.0f", $0) } ?? "N/A"
         let writeText = write.map { String(format: "%.1f", $0) } ?? "N/A"
         return "Read \(readText) · Write \(writeText)"
