@@ -38,6 +38,21 @@ final class StatusItemManager: NSObject {
         updateTimer.setEventHandler { [weak self] in self?.update() }
         updateTimer.resume()
         update()
+
+        // SYSMON_PREVIEW=1 auto-opens the popover once for screenshot validation.
+        if ProcessInfo.processInfo.environment["SYSMON_PREVIEW"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                guard let self else { return }
+                // Ensure we paint from the latest cached sample.
+                if !self.cachedSnapshot.isEmpty {
+                    self.showPopover()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                        self?.showPopover()
+                    }
+                }
+            }
+        }
     }
 
     deinit {

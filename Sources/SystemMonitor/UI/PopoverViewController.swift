@@ -7,7 +7,7 @@ final class PopoverViewController: NSPopover {
 
     override init() {
         super.init()
-        self.contentSize = NSSize(width: 280, height: 220)
+        self.contentSize = NSSize(width: 400, height: 220)
         self.behavior = .transient
         self.contentViewController = contentVC
     }
@@ -17,6 +17,10 @@ final class PopoverViewController: NSPopover {
 
     func update(snapshot: [String: Value]) {
         contentVC.update(snapshot: snapshot)
-        self.contentSize = contentVC.preferredContentSize
+        let size = contentVC.preferredContentSize
+        // Avoid resetting contentSize every tick when unchanged — that can animate/grow.
+        if abs(size.width - contentSize.width) > 0.5 || abs(size.height - contentSize.height) > 0.5 {
+            contentSize = size
+        }
     }
 }

@@ -1,68 +1,92 @@
 import AppKit
 
-/// Compact M3 popover: CPU, GPU, RAM, temp, battery health, model (+ tok/s inline).
+/// Compact popover: full-width model header + matching icon metric tiles.
 /// Battery percent is intentionally omitted (system menu bar already shows it).
 final class PopoverContentViewController: NSViewController {
 
     private var snapshot: [String: Value] = [:]
-    private let stack = NSStackView()
-    private var rowLabels: [String: NSTextField] = [:]
 
-    private let rowOrder = ["cpu", "memory", "gpu", "temp", "battery", "model"]
+    private let rootStack = NSStackView()
+    private let modelHeader = ModelHeaderView()
+    private let gridStack = NSStackView()
+    private var tiles: [String: MetricCardView] = [:]
+
+    private let tileOrder = ["cpu", "memory", "gpu", "temp", "battery"]
+    private static let popoverWidth: CGFloat = 400
+    private static let sidePad: CGFloat = 12
 
     override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 220))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: Self.popoverWidth, height: 220))
         root.wantsLayer = true
 
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stack)
+        rootStack.orientation = .vertical
+        rootStack.alignment = .leading
+        rootStack.distribution = .gravityAreas
+        rootStack.spacing = 10
+        rootStack.translatesAutoresizingMaskIntoConstraints = false
+        // Hug content vertically so a taller popover frame can't stretch the stack
+        // (that feedback loop was growing height every 1s refresh).
+        rootStack.setContentHuggingPriority(.required, for: .vertical)
+        rootStack.setContentCompressionResistancePriority(.required, for: .vertical)
+        root.addSubview(rootStack)
 
+        // Width is fixed; height comes from content (don't pin bottom or views stretch).
+        let side = Self.sidePad
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14)
+            rootStack.topAnchor.constraint(equalTo: root.topAnchor, constant: side),
+            rootStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: side),
+            rootStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -side),
+            rootStack.widthAnchor.constraint(equalToConstant: Self.popoverWidth - side * 2)
         ])
 
-        for key in rowOrder {
-            let row = makeRow(key: key)
-            stack.addArrangedSubview(row)
-            row.isHidden = true
+        modelHeader.isHidden = true
+        modelHeader.translatesAutoresizingMaskIntoConstraints = false
+        rootStack.addArrangedSubview(modelHeader)
+        modelHeader.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+
+        gridStack.orientation = .vertical
+        gridStack.alignment = .leading
+        gridStack.distribution = .gravityAreas
+        gridStack.spacing = 8
+        gridStack.translatesAutoresizingMaskIntoConstraints = false
+        gridStack.setContentHuggingPriority(.required, for: .vertical)
+        gridStack.setContentCompressionResistancePriority(.required, for: .vertical)
+        rootStack.addArrangedSubview(gridStack)
+        gridStack.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+
+        for pair in stride(from: 0, to: tileOrder.count, by: 2) {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 8
+            row.alignment = .top
+            row.translatesAutoresizingMaskIntoConstraints = false
+
+            row.addArrangedSubview(makeTile(key: tileOrder[pair]))
+            if pair + 1 < tileOrder.count {
+                row.addArrangedSubview(makeTile(key: tileOrder[pair + 1]))
+            }
+            gridStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: gridStack.widthAnchor).isActive = true
         }
 
         self.view = root
-        preferredContentSize = NSSize(width: 280, height: 220)
+        preferredContentSize = NSSize(width: Self.popoverWidth, height: 220)
     }
 
     func update(snapshot: [String: Value]) {
         self.snapshot = snapshot
-        refreshRows()
+        refresh()
     }
 
-    // MARK: Rows
+    // MARK: - Tiles
 
-    private func makeRow(key: String) -> NSView {
-        let label = NSTextField(labelWithString: titleFor(key))
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
-        label.textColor = .secondaryLabelColor
-        label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-
-        let value = NSTextField(labelWithString: "—")
-        value.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        value.textColor = .labelColor
-        value.lineBreakMode = .byTruncatingTail
-        value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        rowLabels[key] = value
-
-        let row = NSStackView(views: [label, value])
-        row.orientation = .horizontal
-        row.alignment = .firstBaseline
-        row.spacing = 8
-        row.distribution = .fill
-        label.widthAnchor.constraint(equalToConstant: 64).isActive = true
-        return row
+    private func makeTile(key: String) -> MetricCardView {
+        let tile = MetricCardView()
+        tile.configure(symbol: symbolFor(key), title: titleFor(key), value: "—")
+        tile.isHidden = true
+        tiles[key] = tile
+        return tile
     }
 
     private func titleFor(_ key: String) -> String {
@@ -72,36 +96,95 @@ final class PopoverContentViewController: NSViewController {
         case "gpu": return "GPU"
         case "temp": return "Temp"
         case "battery": return "Battery"
-        case "model": return "Model"
         default: return key
         }
     }
 
-    private func refreshRows() {
-        setRow("cpu", text: cpuText())
-        setRow("memory", text: memoryText())
-        setRow("gpu", text: gpuText())
-        setRow("temp", text: tempText())
-        setRow("battery", text: batteryText())
-        setRow("model", text: modelText())
-
-        view.layoutSubtreeIfNeeded()
-        let height = max(140, stack.fittingSize.height + 48)
-        preferredContentSize = NSSize(width: 280, height: height)
-    }
-
-    private func setRow(_ key: String, text: String?) {
-        guard let label = rowLabels[key],
-              let row = label.superview else { return }
-        if let text {
-            label.stringValue = text
-            row.isHidden = false
-        } else {
-            row.isHidden = true
+    private func symbolFor(_ key: String) -> String {
+        switch key {
+        case "cpu": return "cpu"
+        case "memory": return "memorychip"
+        case "gpu": return "square.3.layers.3d"
+        case "temp": return "thermometer.medium"
+        case "battery": return "battery.100"
+        default: return "circle"
         }
     }
 
-    // MARK: Metric formatters
+    private func refresh() {
+        if let model = modelDisplay() {
+            modelHeader.configure(name: model.primary, status: model.detail, accent: model.accent)
+            modelHeader.isHidden = false
+        } else {
+            modelHeader.isHidden = true
+        }
+
+        setTile("cpu", value: cpuText())
+        setTile("memory", value: memoryText())
+        setTile("gpu", value: gpuText())
+        setTile("temp", value: tempText())
+        setTile("battery", value: batteryText())
+
+        for case let row as NSStackView in gridStack.arrangedSubviews {
+            let cards = row.arrangedSubviews.compactMap { $0 as? MetricCardView }
+            row.isHidden = cards.allSatisfy(\.isHidden)
+        }
+
+        preferredContentSize = NSSize(width: Self.popoverWidth, height: intrinsicPopoverHeight())
+    }
+
+    /// Stable height from visible subview fitting sizes — never from the view frame,
+    /// which grows when NSPopover applies preferredContentSize (feedback loop).
+    private func intrinsicPopoverHeight() -> CGFloat {
+        view.layoutSubtreeIfNeeded()
+        var contentH: CGFloat = 0
+        var visible = 0
+        for sub in rootStack.arrangedSubviews where !sub.isHidden {
+            contentH += ceil(sub.fittingSize.height)
+            visible += 1
+        }
+        if visible > 1 {
+            contentH += CGFloat(visible - 1) * rootStack.spacing
+        }
+        return max(120, contentH + Self.sidePad * 2 + 2)
+    }
+
+    private func setTile(_ key: String, value: String?) {
+        guard let tile = tiles[key] else { return }
+        if let value {
+            tile.configure(symbol: symbolFor(key), title: titleFor(key), value: value)
+            tile.isHidden = false
+        } else {
+            tile.isHidden = true
+        }
+    }
+
+    // MARK: - Metric formatters
+
+    private struct ModelDisplay {
+        let primary: String
+        let detail: String
+        let accent: ModelHeaderView.Accent
+    }
+
+    private func modelDisplay() -> ModelDisplay? {
+        guard let lm = metrics(snapshot["lmstudio"]),
+              let models = valueArr(lm["loaded_model_ids"]), !models.isEmpty,
+              let fullID = models[0].string else {
+            if let lm = metrics(snapshot["lmstudio"]), lm["server_up"]?.bool == true {
+                return ModelDisplay(primary: "None loaded", detail: "Idle", accent: .muted)
+            }
+            return nil
+        }
+        let name = shortModelName(fullID)
+        if let tps = lm["tokens_per_sec"]?.double {
+            return ModelDisplay(primary: name, detail: String(format: "%.1f tok/s", tps), accent: .emphasis)
+        }
+        if lm["inference_active"]?.bool == true {
+            return ModelDisplay(primary: name, detail: "Running", accent: .emphasis)
+        }
+        return ModelDisplay(primary: name, detail: "Inactive", accent: .muted)
+    }
 
     private func cpuText() -> String? {
         guard let cpu = metrics(snapshot["cpu"]),
@@ -114,7 +197,7 @@ final class PopoverContentViewController: NSViewController {
               let total = memory["total_bytes"]?.double,
               let used = memory["used_bytes"]?.double else { return nil }
         let pct = (used / total) * 100
-        return String(format: "%.0f%% · %@ / %@", pct, formatBytes(used), formatBytes(total))
+        return String(format: "%.0f%%  %@/%@", pct, formatBytesShort(used), formatBytesShort(total))
     }
 
     private func gpuText() -> String? {
@@ -128,10 +211,7 @@ final class PopoverContentViewController: NSViewController {
         } else if let alloc = gpu["gpu_mem_alloc_bytes"]?.double {
             parts.append(formatBytes(alloc))
         }
-        if let cores = gpu["gpu_cores"]?.int {
-            parts.append("\(cores) cores")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts.joined(separator: "  ")
     }
 
     private func tempText() -> String? {
@@ -143,41 +223,19 @@ final class PopoverContentViewController: NSViewController {
         if let gpu = smc["gpu_temp_avg_c"]?.double {
             parts.append(String(format: "GPU %.0f°", gpu))
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts.joined(separator: "  ")
     }
 
     private func batteryText() -> String? {
-        // Health only — no charge percent (menu bar already shows that).
         guard let battery = metrics(snapshot["battery"]) else { return nil }
         var parts: [String] = []
         if let health = battery["health_pct"]?.double {
-            parts.append(String(format: "Health %.0f%%", health))
+            parts.append(String(format: "%.0f%% health", health))
         }
         if let cycles = battery["cycle_count"]?.int {
-            parts.append("\(cycles) cycles")
+            parts.append("\(cycles) cy")
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    private func modelText() -> String? {
-        guard let lm = metrics(snapshot["lmstudio"]),
-              let models = valueArr(lm["loaded_model_ids"]), !models.isEmpty,
-              let fullID = models[0].string else {
-            if let lm = metrics(snapshot["lmstudio"]), lm["server_up"]?.bool == true {
-                return "none loaded"
-            }
-            return nil
-        }
-        // tok/s arrives on the output event, which also clears inference_active —
-        // prefer a fresh rate whenever present (collector already applied TTL).
-        let name = shortModelName(fullID)
-        if let tps = lm["tokens_per_sec"]?.double {
-            return String(format: "%@ @ %.1f tok/s", name, tps)
-        }
-        if lm["inference_active"]?.bool == true {
-            return "\(name) · running"
-        }
-        return "\(name) · inactive"
+        return parts.isEmpty ? nil : parts.joined(separator: "  ")
     }
 
     private func shortModelName(_ id: String) -> String {
@@ -193,4 +251,192 @@ final class PopoverContentViewController: NSViewController {
         return "\(Int(abs)) B"
     }
 
+    /// Compact byte label for tight tiles (e.g. "55/64 GB").
+    private func formatBytesShort(_ bytes: Double) -> String {
+        let abs = max(bytes, 0)
+        if abs >= 1_073_741_824 {
+            let gb = abs / 1_073_741_824.0
+            return gb >= 10 ? String(format: "%.0f GB", gb) : String(format: "%.1f GB", gb)
+        }
+        if abs >= 1_048_576 { return String(format: "%.0f MB", abs / 1_048_576) }
+        return formatBytes(abs)
+    }
+}
+
+// MARK: - ModelHeaderView (full-width band, not a card)
+
+private final class ModelHeaderView: NSView {
+
+    enum Accent { case normal, emphasis, muted }
+
+    private let iconView = NSImageView()
+    private let nameLabel = NSTextField(labelWithString: "")
+    private let statusLabel = NSTextField(labelWithString: "")
+    private let divider = NSView()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        iconView.contentTintColor = .secondaryLabelColor
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.image = NSImage(systemSymbolName: "brain.head.profile", accessibilityDescription: "Model")
+
+        nameLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        nameLabel.textColor = .labelColor
+        nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        statusLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        let left = NSStackView(views: [iconView, nameLabel])
+        left.orientation = .horizontal
+        left.alignment = .centerY
+        left.spacing = 8
+
+        let row = NSStackView(views: [left, statusLabel])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.distribution = .fill
+        row.spacing = 10
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+
+        divider.wantsLayer = true
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(divider)
+
+        NSLayoutConstraint.activate([
+            iconView.widthAnchor.constraint(equalToConstant: 22),
+            iconView.heightAnchor.constraint(equalToConstant: 22),
+            row.topAnchor.constraint(equalTo: topAnchor),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            divider.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 10),
+            divider.leadingAnchor.constraint(equalTo: leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: trailingAnchor),
+            divider.heightAnchor.constraint(equalToConstant: 1),
+            divider.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+
+        applyDivider()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyDivider()
+    }
+
+    func configure(name: String, status: String, accent: Accent) {
+        nameLabel.stringValue = name
+        statusLabel.stringValue = status
+        switch accent {
+        case .normal:
+            statusLabel.textColor = .secondaryLabelColor
+            iconView.contentTintColor = .secondaryLabelColor
+        case .emphasis:
+            statusLabel.textColor = .systemTeal
+            iconView.contentTintColor = .systemTeal
+        case .muted:
+            statusLabel.textColor = .tertiaryLabelColor
+            iconView.contentTintColor = .tertiaryLabelColor
+        }
+    }
+
+    private func applyDivider() {
+        var color = NSColor.labelColor.withAlphaComponent(0.1)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            color = NSColor.labelColor.withAlphaComponent(0.1)
+        }
+        divider.layer?.backgroundColor = color.cgColor
+    }
+}
+
+// MARK: - MetricCardView
+
+private final class MetricCardView: NSView {
+
+    private let iconView = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let valueLabel = NSTextField(labelWithString: "")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.cornerCurve = .continuous
+
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        iconView.contentTintColor = .secondaryLabelColor
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        titleLabel.textColor = .secondaryLabelColor
+
+        // Value sits on its own row under the icon+title so long strings use the full tile width.
+        valueLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        valueLabel.textColor = .labelColor
+        valueLabel.maximumNumberOfLines = 1
+        valueLabel.lineBreakMode = .byTruncatingTail
+        valueLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        valueLabel.setContentHuggingPriority(.defaultHigh, for: .vertical)
+
+        let header = NSStackView(views: [iconView, titleLabel])
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = 6
+
+        let stack = NSStackView(views: [header, valueLabel])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            valueLabel.widthAnchor.constraint(equalTo: stack.widthAnchor)
+        ])
+
+        applyFill()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyFill()
+    }
+
+    func configure(symbol: String, title: String, value: String) {
+        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            ?? NSImage(systemSymbolName: "circle", accessibilityDescription: title)
+        titleLabel.stringValue = title
+        valueLabel.stringValue = value
+    }
+
+    private func applyFill() {
+        var fill = NSColor.labelColor.withAlphaComponent(0.05)
+        var stroke = NSColor.labelColor.withAlphaComponent(0.08)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            fill = NSColor.labelColor.withAlphaComponent(0.05)
+            stroke = NSColor.labelColor.withAlphaComponent(0.08)
+        }
+        layer?.backgroundColor = fill.cgColor
+        layer?.borderWidth = 1
+        layer?.borderColor = stroke.cgColor
+    }
 }
