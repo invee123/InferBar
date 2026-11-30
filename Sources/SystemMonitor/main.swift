@@ -13,7 +13,8 @@ if args.first == "snapshot", args.contains("--json") {
     // ── CLI mode (M1): two-pass snapshot → JSON ────────────────────────
     let collectors: [Collector] = [
         CPUCollector(), MemoryCollector(), DiskCollector(), NetworkCollector(),
-        BatteryCollector(), ProcessesCollector(), GPUCollector(), SMCCollector(), LMStudioCollector()
+        BatteryCollector(), ProcessesCollector(), GPUCollector(), SMCCollector(),
+        LMStudioCollector(), LlamaCppCollector()
     ]
 
     // Pass 1 primes delta state (and SMC key enumeration); pass 2 is the real sample.

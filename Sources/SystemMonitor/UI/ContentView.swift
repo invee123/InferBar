@@ -168,32 +168,86 @@ final class PopoverContentViewController: NSViewController {
     }
 
     private func modelDisplay() -> ModelDisplay? {
-        guard let lm = metrics(snapshot["lmstudio"]),
-              let models = valueArr(lm["loaded_model_ids"]), !models.isEmpty,
-              let fullID = models[0].string else {
-            if let lm = metrics(snapshot["lmstudio"]), lm["server_up"]?.bool == true {
-                return ModelDisplay(primary: "None loaded", detail: "Idle", accent: .muted)
+        let backends = [metrics(snapshot["llamacpp"]), metrics(snapshot["lmstudio"])].compactMap { $0 }
+        guard !backends.isEmpty else { return nil }
+
+        // 1. Prefer any backend actively running inference (llamacpp first).
+        if let activeBackend = backends.first(where: { $0["inference_active"]?.bool == true }) {
+            let name = resolveModelName(from: activeBackend) ?? "Active"
+            let rates = rateDetail(activeBackend, allowEmpty: true)!
+            return ModelDisplay(primary: name, detail: "Running · \(rates)", accent: .emphasis)
+        }
+
+        // 2. Next, any backend currently starting/loading a model.
+        if let loadingBackend = backends.first(where: { !(valueArr($0["loading_models"]) ?? []).isEmpty }),
+           let loadingID = valueArr(loadingBackend["loading_models"])?.first?.string {
+            let name = loadingBackend["display_name"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+                ?? formatModelName(loadingID, isLlamaCpp: loadingBackend["backend"]?.string != nil)
+            return ModelDisplay(primary: name, detail: "Loading…", accent: .emphasis)
+        }
+
+        // 3. Loaded models: if both backends have loaded models, prefer newer last_request_at (tie -> llamacpp).
+        let loadedBackends = backends.filter { !(valueArr($0["loaded_model_ids"]) ?? []).isEmpty }
+        if !loadedBackends.isEmpty {
+            let chosen: [String: Value]
+            if loadedBackends.count == 1 {
+                chosen = loadedBackends[0]
+            } else {
+                let d0 = parseISODate(loadedBackends[0]["last_request_at"]?.string)
+                let d1 = parseISODate(loadedBackends[1]["last_request_at"]?.string)
+                switch (d0, d1) {
+                case let (.some(a), .some(b)):
+                    chosen = b > a ? loadedBackends[1] : loadedBackends[0]
+                case (.none, .some):
+                    chosen = loadedBackends[1]
+                default:
+                    chosen = loadedBackends[0]
+                }
             }
-            return nil
+            let name = resolveModelName(from: chosen) ?? "Loaded"
+            if let rates = rateDetail(chosen, allowEmpty: false) {
+                return ModelDisplay(primary: name, detail: rates, accent: .emphasis)
+            }
+            return ModelDisplay(primary: name, detail: "Loaded", accent: .muted)
         }
-        // Prefer stream's active model when present (Hermes may not be models[0]).
-        let name: String
-        if let active = lm["active_model_id"]?.string, !active.isEmpty {
-            name = shortModelName(active)
-        } else {
-            name = shortModelName(fullID)
+
+        // 4. Server up, nothing loaded.
+        if backends.contains(where: { $0["server_up"]?.bool == true }) {
+            return ModelDisplay(primary: "None loaded", detail: "Idle", accent: .muted)
         }
-        let rates = rateDetail(lm, allowEmpty: false)
-        // Prefer Running while in flight (incl. buffering a huge Hermes input line).
-        if lm["inference_active"]?.bool == true {
-            let shown = rates ?? rateDetail(lm, allowEmpty: true)!
-            return ModelDisplay(primary: name, detail: "Running · \(shown)", accent: .emphasis)
+        return nil
+    }
+
+    private func resolveModelName(from backend: [String: Value]) -> String? {
+        if let display = backend["display_name"]?.string, !display.isEmpty {
+            return display
         }
-        if let rates {
-            return ModelDisplay(primary: name, detail: rates, accent: .emphasis)
+        let isLlamaCpp = backend["backend"]?.string != nil
+        if let active = backend["active_model_id"]?.string, !active.isEmpty {
+            return formatModelName(active, isLlamaCpp: isLlamaCpp)
         }
-        // Model is loaded; missing rates means no stream stats yet this session.
-        return ModelDisplay(primary: name, detail: "Loaded", accent: .muted)
+        if let first = valueArr(backend["loaded_model_ids"])?.first?.string, !first.isEmpty {
+            return formatModelName(first, isLlamaCpp: isLlamaCpp)
+        }
+        return nil
+    }
+
+    private func formatModelName(_ id: String, isLlamaCpp: Bool) -> String {
+        let last = id.components(separatedBy: "/").last ?? id
+        if isLlamaCpp {
+            return last.hasSuffix(".gguf") ? String(last.dropLast(5)) : last
+        }
+        return shortModelName(id)
+    }
+
+    private func parseISODate(_ raw: String?) -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = withFrac.date(from: raw) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: raw)
     }
 
     /// `Read <num> · Write <num>`; N/A when a side isn't available yet.

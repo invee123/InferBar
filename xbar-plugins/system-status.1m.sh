@@ -80,8 +80,8 @@ if batt and not batt.get("external_connected", True) and batt.get("percent", 100
 hp = batt.get("health_pct")
 if hp is not None and hp < 80:
     warnings.append(f"Battery health degraded ({hp:.0f}%)")
-if "lmstudio" not in snap:
-    warnings.append("LM Studio unreachable")
+if "lmstudio" not in snap and "llamacpp" not in snap:
+    warnings.append("LLM server unreachable")
 
 title = "⚠️ | color=#ff3b30" if warnings else "📊"
 
@@ -201,14 +201,31 @@ if proc:
     for p in (proc.get("top_mem") or [])[:5]:
         L.append(f"MEM {human_bytes(p['mem_bytes']):>9}  {str(p.get('name', ''))[:34]}")
 
+lcpp = snap.get("llamacpp") or {}
+if lcpp:
+    L.append("")
+    L.append("🦙 llama.cpp")
+    loaded = lcpp.get("loaded_model_ids") or []
+    loading = lcpp.get("loading_models") or []
+    name = lcpp.get("display_name") or (loaded[0] if loaded else (loading[0] if loading else "none"))
+    state_str = "running" if lcpp.get("inference_active") else ("loading" if loading and not loaded else ("loaded" if loaded else "idle"))
+    L.append(f"{name} ({state_str})")
+    read_tps = lcpp.get("prompt_tokens_per_sec")
+    write_tps = lcpp.get("tokens_per_sec")
+    if read_tps is not None or write_tps is not None:
+        r_txt = f"{read_tps:.0f}" if read_tps is not None else "N/A"
+        w_txt = f"{write_tps:.1f}" if write_tps is not None else "N/A"
+        L.append(f"Read {r_txt} · Write {w_txt} tok/s")
+
 lm = snap.get("lmstudio") or {}
-L.append("")
-L.append("🤖 LM Studio")
-if lm:
-    loaded = ", ".join(lm.get("loaded_model_ids", [])) or "none"
-    L.append(f"{lm.get('model_count', 0)} models · loaded: {loaded}")
-else:
-    L.append("unreachable (server down?)")
+if lm or not lcpp:
+    L.append("")
+    L.append("🤖 LM Studio")
+    if lm:
+        loaded = ", ".join(lm.get("loaded_model_ids", [])) or "none"
+        L.append(f"{lm.get('model_count', 0)} models · loaded: {loaded}")
+    else:
+        L.append("unreachable (server down?)")
 
 L.append("")
 L.append("Refresh now | refresh=true")

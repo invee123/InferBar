@@ -68,7 +68,8 @@ final class StatusItemManager: NSObject {
     private func update() {
         let collectors: [Collector] = [
             CPUCollector(), MemoryCollector(), DiskCollector(), NetworkCollector(),
-            BatteryCollector(), ProcessesCollector(), GPUCollector(), SMCCollector(), LMStudioCollector()
+            BatteryCollector(), ProcessesCollector(), GPUCollector(), SMCCollector(),
+            LMStudioCollector(), LlamaCppCollector()
         ]
 
         for c in collectors { _ = c.sample() }
