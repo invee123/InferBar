@@ -79,9 +79,23 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
         }
     }
 
+    private struct SlotProgress {
+        var taskID: Int
+        var modelID: String
+        var lastSampleAt: Date
+        var promptStartAt: Date?
+        var promptStartTokens: Int
+        var lastPromptProcessed: Int
+        var decodeStartAt: Date?
+        var decodeStartTokens: Int
+        var lastDecoded: Int
+    }
+
     private let lock = NSRecursiveLock()
     private var isRunning = false
     private var state = PerfState()
+    private var slotProgress: SlotProgress?
+    private var lastSlotPollAt: Date?
     private var modelNames: [String: String] = [:]
     private var loadedModels: [String] = []
     private var loadingModels: [String] = []
@@ -124,6 +138,132 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
 
         if let live { return live }
         return Self.readCache(ttl: rateDisplayTTL, loadedModels: effectiveLoaded)
+    }
+
+    /// Polls upstream `llama-server /slots` (throttled to >= 0.45s) to measure live
+    /// prefill and decode tok/s while a request is running.
+    func pollSlotsIfNeeded(proxyURL: String, modelID: String) {
+        let now = Date()
+        lock.lock()
+        if let last = lastSlotPollAt, now.timeIntervalSince(last) < 0.45 {
+            lock.unlock()
+            return
+        }
+        lastSlotPollAt = now
+        lock.unlock()
+
+        var cleanBase = proxyURL
+        while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
+        guard let url = URL(string: cleanBase + "/slots") else { return }
+
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 0.8
+
+        let sem = DispatchSemaphore(value: 0)
+        var resultData: Data?
+        var statusCode = 0
+        let task = URLSession.shared.dataTask(with: req) { data, resp, _ in
+            statusCode = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            resultData = data
+            sem.signal()
+        }
+        task.resume()
+        guard sem.wait(timeout: .now() + 1.2) == .success else {
+            task.cancel()
+            return
+        }
+        guard statusCode == 200,
+              let data = resultData,
+              let slots = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return
+        }
+
+        let sampleTime = Date()
+        let activeSlot = slots.first { ($0["is_processing"] as? Bool) == true }
+
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard let slot = activeSlot else {
+            slotProgress = nil
+            return
+        }
+
+        let taskID = (slot["id_task"] as? Int) ?? (slot["id_task"] as? Double).map { Int($0) } ?? 0
+        let promptProcessed = (slot["n_prompt_tokens_processed"] as? Int)
+            ?? (slot["n_prompt_tokens_processed"] as? Double).map { Int($0) }
+            ?? 0
+        let nextTokenArr = slot["next_token"] as? [[String: Any]]
+        let decoded = (nextTokenArr?.first?["n_decoded"] as? Int)
+            ?? (nextTokenArr?.first?["n_decoded"] as? Double).map { Int($0) }
+            ?? 0
+
+        if let prevModel = state.activeModelID, prevModel != modelID {
+            state.clearRates()
+        }
+        state.inferenceActive = true
+        state.inFlight = max(state.inFlight, 1)
+        state.activeModelID = modelID
+        state.lastRequestAt = sampleTime
+
+        if let prev = slotProgress, prev.taskID == taskID && prev.modelID == modelID {
+            var updated = prev
+            if promptProcessed > prev.lastPromptProcessed {
+                let startAt: Date
+                let startTokens: Int
+                if let existingStart = prev.promptStartAt {
+                    startAt = existingStart
+                    startTokens = prev.promptStartTokens
+                } else {
+                    startAt = prev.lastSampleAt
+                    startTokens = prev.lastPromptProcessed
+                    updated.promptStartAt = startAt
+                    updated.promptStartTokens = startTokens
+                }
+                let elapsed = sampleTime.timeIntervalSince(startAt)
+                if elapsed >= 0.25 {
+                    state.promptTokensPerSec = Double(promptProcessed - startTokens) / elapsed
+                }
+            }
+
+            if decoded > prev.lastDecoded {
+                let startAt: Date
+                let startTokens: Int
+                if let existingStart = prev.decodeStartAt {
+                    startAt = existingStart
+                    startTokens = prev.decodeStartTokens
+                } else {
+                    startAt = prev.lastSampleAt
+                    startTokens = prev.lastDecoded
+                    updated.decodeStartAt = startAt
+                    updated.decodeStartTokens = startTokens
+                }
+                let elapsed = sampleTime.timeIntervalSince(startAt)
+                if elapsed >= 0.25 {
+                    state.tokensPerSec = Double(decoded - startTokens) / elapsed
+                }
+                state.completionTokens = decoded
+            }
+
+            updated.lastSampleAt = sampleTime
+            updated.lastPromptProcessed = promptProcessed
+            updated.lastDecoded = decoded
+            slotProgress = updated
+            writeCacheLocked()
+        } else {
+            slotProgress = SlotProgress(
+                taskID: taskID,
+                modelID: modelID,
+                lastSampleAt: sampleTime,
+                promptStartAt: promptProcessed > 0 ? sampleTime : nil,
+                promptStartTokens: promptProcessed,
+                lastPromptProcessed: promptProcessed,
+                decodeStartAt: decoded > 0 ? sampleTime : nil,
+                decodeStartTokens: decoded,
+                lastDecoded: decoded
+            )
+            writeCacheLocked()
+        }
     }
 
     // MARK: - Cache path & serialization
@@ -220,7 +360,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
     }
 
     private func buildLiveSnapshotLocked(now: Date, loadedModels: [String]) -> Metrics? {
-        guard isRunning else { return nil }
+        guard isRunning || slotProgress != nil || state.lastRequestAt != nil else { return nil }
         guard let lastRequestAt = state.lastRequestAt else {
             if state.inferenceActive || state.inFlight > 0 {
                 var m: Metrics = [:]
@@ -510,12 +650,17 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
         state.inferenceActive = newCount > 0
 
         if prevCount == 0 && newCount > 0 {
-            state.clearRates()
             if let changedModel, !changedModel.isEmpty {
+                if let prevModel = state.activeModelID, prevModel != changedModel {
+                    state.clearRates()
+                }
                 state.activeModelID = changedModel
             }
             state.lastRequestAt = Date()
         } else if newCount > 0, let changedModel, !changedModel.isEmpty {
+            if let prevModel = state.activeModelID, prevModel != changedModel {
+                state.clearRates()
+            }
             state.activeModelID = changedModel
             state.lastRequestAt = Date()
         } else if prevCount > 0 && newCount == 0 {
@@ -559,7 +704,11 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
                let data,
                let parsed = Self.parseActivityPayload(data, preferredModels: preferred, ttl: self.rateDisplayTTL) {
                 self.lock.lock()
-                if !self.state.inferenceActive {
+                let shouldApply = !self.state.inferenceActive
+                    || (parsed.model == self.state.activeModelID
+                        && self.state.tokensPerSec == nil
+                        && self.state.promptTokensPerSec == nil)
+                if shouldApply {
                     self.state.activeModelID = parsed.model
                     self.state.tokensPerSec = parsed.tokensPerSec
                     self.state.promptTokensPerSec = parsed.promptTokensPerSec
@@ -567,6 +716,11 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
                     self.state.completionTokens = parsed.completionTokens
                     self.state.cachedTokens = parsed.cachedTokens
                     self.state.durationMs = parsed.durationMs
+                    if self.state.lastRequestAt == nil || parsed.timestamp > self.state.lastRequestAt! {
+                        self.state.lastRequestAt = parsed.timestamp
+                    }
+                    self.writeCacheLocked()
+                } else if self.state.lastRequestAt == nil || parsed.timestamp > self.state.lastRequestAt! {
                     self.state.lastRequestAt = parsed.timestamp
                     self.writeCacheLocked()
                 }

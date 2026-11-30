@@ -44,8 +44,16 @@ final class LlamaCppCollector: Collector {
 
         var loaded: [String] = []
         var loading: [String] = []
+        var proxies: [String: String] = [:]
+        var runningNames: [String: String] = [:]
         for entry in running {
             guard let model = entry["model"] as? String, !model.isEmpty else { continue }
+            if let proxy = entry["proxy"] as? String, !proxy.isEmpty {
+                proxies[model] = proxy
+            }
+            if let friendly = entry["name"] as? String, !friendly.isEmpty {
+                runningNames[model] = friendly
+            }
             let state = entry["state"] as? String
             if state == "starting" {
                 loading.append(model)
@@ -57,13 +65,17 @@ final class LlamaCppCollector: Collector {
         if !loaded.isEmpty {
             m["loaded_models"] = .arr(loaded.map { .str($0) })
             m["loaded_model_ids"] = .arr(loaded.map { .str($0) })
-            if let friendly = LlamaCppStreamMonitor.shared.displayName(for: loaded[0]) {
+            if let friendly = LlamaCppStreamMonitor.shared.displayName(for: loaded[0]) ?? runningNames[loaded[0]] {
                 m["display_name"] = .str(friendly)
+            }
+            if let proxy = proxies[loaded[0]] {
+                LlamaCppStreamMonitor.shared.pollSlotsIfNeeded(proxyURL: proxy, modelID: loaded[0])
             }
         }
         if !loading.isEmpty {
             m["loading_models"] = .arr(loading.map { .str($0) })
-            if loaded.isEmpty, let friendly = LlamaCppStreamMonitor.shared.displayName(for: loading[0]) {
+            if loaded.isEmpty,
+               let friendly = LlamaCppStreamMonitor.shared.displayName(for: loading[0]) ?? runningNames[loading[0]] {
                 m["display_name"] = .str(friendly)
             }
         }
@@ -74,7 +86,7 @@ final class LlamaCppCollector: Collector {
         }
 
         if let active = m["active_model_id"]?.string, !active.isEmpty,
-           let friendly = LlamaCppStreamMonitor.shared.displayName(for: active) {
+           let friendly = LlamaCppStreamMonitor.shared.displayName(for: active) ?? runningNames[active] {
             m["display_name"] = .str(friendly)
         }
 
@@ -106,6 +118,10 @@ final class LlamaCppCollector: Collector {
         if !loaded.isEmpty {
             m["loaded_models"] = .arr(loaded.map { .str($0) })
             m["loaded_model_ids"] = .arr(loaded.map { .str($0) })
+            LlamaCppStreamMonitor.shared.pollSlotsIfNeeded(proxyURL: base, modelID: loaded[0])
+            if let perf = LlamaCppStreamMonitor.shared.snapshotPerf(loadedModels: loaded) {
+                m.merge(perf) { _, new in new }
+            }
         }
 
         if let metricsResp = httpGet(urlString: base + "/metrics", timeout: 0.8),
