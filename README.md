@@ -1,11 +1,11 @@
-# SystemMonitor
+# InferBar
 
 A lightweight, zero-dependency native AppKit macOS menu-bar monitor built for **Apple Silicon** and **local LLM inference** (`llama.cpp` / `llama-swap` and `LM Studio`).
 
 Designed to stay out of your way: icon-only in the menu bar, no `sudo`, no background daemons, and no telemetry.
 
 <p align="center">
-  <img src="assets/demo.gif" alt="SystemMonitor popover showing live LLM tok/s, RAM compression/swap, temps, and system metrics" width="426" />
+  <img src="assets/demo.gif" alt="InferBar popover showing live LLM tok/s, RAM compression/swap, temps, and system metrics" width="426" />
 </p>
 
 ## Features
@@ -31,9 +31,9 @@ Designed to stay out of your way: icon-only in the menu bar, no `sudo`, no backg
 - **`LM Studio`**: monitors live generation stats via `lms log stream`.
 
 ### Controls & Modes
-- **Right-click context menu**: `Refresh Now`, `Open Activity Monitor`, `Quit SystemMonitor`.
+- **Right-click context menu**: `Refresh Now`, `Open Activity Monitor`, `Quit InferBar`.
 - **Popover footer**: `Activity Monitor` and `Quit` buttons.
-- **CLI snapshot mode**: `SystemMonitor snapshot --json` outputs a flat JSON object with keys: `battery`, `cpu`, `disk`, `gpu`, `memory`, `network`, `processes`, `smc`, `lmstudio`, `llamacpp` (keys are omitted if unavailable).
+- **CLI snapshot mode**: `InferBar snapshot --json` outputs a flat JSON object with keys: `battery`, `cpu`, `disk`, `gpu`, `memory`, `network`, `processes`, `smc`, `lmstudio`, `llamacpp` (keys are omitted if unavailable).
 - **xbar fallback**: shell plugin in [`xbar-plugins/system-status.1m.sh`](xbar-plugins/system-status.1m.sh).
 
 ## Requirements
@@ -45,16 +45,16 @@ Designed to stay out of your way: icon-only in the menu bar, no `sudo`, no backg
 ## Install / Build from Source
 
 ```sh
-git clone https://github.com/invee123/SystemMonitor.git
-cd SystemMonitor
+git clone https://github.com/invee123/InferBar.git
+cd InferBar
 swift build -c release
 ```
 
 Run directly:
 
 ```sh
-.build/release/SystemMonitor                  # menu-bar app
-.build/release/SystemMonitor snapshot --json  # one-shot JSON snapshot
+.build/release/InferBar                  # menu-bar app
+.build/release/InferBar snapshot --json  # one-shot JSON snapshot
 ```
 
 To package as a `.app` bundle:
@@ -63,7 +63,7 @@ To package as a `.app` bundle:
 ./scripts/package-app.sh
 ```
 
-> **Note on Gatekeeper & distribution:** Unsigned or ad-hoc signed local builds may trigger a macOS Gatekeeper warning on first launch (right-click → Open, or allow in *System Settings → Privacy & Security*). SystemMonitor is distributed outside the Mac App Store because App Store sandboxing blocks `AppleSMC` access and cross-process inspection.
+> **Note on Gatekeeper & distribution:** Unsigned or ad-hoc signed local builds may trigger a macOS Gatekeeper warning on first launch (right-click → Open, or allow in *System Settings → Privacy & Security*). InferBar is distributed outside the Mac App Store because App Store sandboxing blocks `AppleSMC` access and cross-process inspection.
 
 ## Configuration
 
@@ -84,7 +84,7 @@ All configuration is optional via environment variables:
 
 ## Privacy
 
-SystemMonitor is **100% local**:
+InferBar is **100% local**:
 - Zero telemetry, zero analytics, zero crash reporting.
 - No `sudo` required.
 - Only connects to the localhost LLM servers you configure.

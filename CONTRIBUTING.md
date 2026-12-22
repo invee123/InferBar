@@ -1,6 +1,6 @@
-# Contributing to SystemMonitor
+# Contributing to InferBar
 
-Thanks for your interest in contributing! SystemMonitor is a small, focused macOS menu-bar utility built for Apple Silicon and local LLM workflows.
+Thanks for your interest in contributing! InferBar is a small, focused macOS menu-bar utility built for Apple Silicon and local LLM workflows.
 
 ## Requirements
 
@@ -18,15 +18,15 @@ swift build -c release
 Run the menu-bar app or CLI snapshot:
 
 ```sh
-.build/debug/SystemMonitor
-.build/debug/SystemMonitor snapshot --json
+.build/debug/InferBar
+.build/debug/InferBar snapshot --json
 ```
 
 Useful debug/preview environment variables:
 
 ```sh
-SYSMON_PREVIEW=1 .build/debug/SystemMonitor   # auto-opens the popover once for visual inspection
-SYSMON_DEBUG=1 .build/debug/SystemMonitor     # enables NSLog diagnostics for stream monitors
+SYSMON_PREVIEW=1 .build/debug/InferBar   # auto-opens the popover once for visual inspection
+SYSMON_DEBUG=1 .build/debug/InferBar     # enables NSLog diagnostics for stream monitors
 ```
 
 ## Design Principles
@@ -41,7 +41,7 @@ SMC key layouts vary slightly across Apple Silicon generations. If a temperature
 
 - Your **chip generation** (e.g., M1 Pro, M2 Max, M3, M4)
 - Your **macOS version**
-- The relevant snippet from `.build/debug/SystemMonitor snapshot --json`
+- The relevant snippet from `.build/debug/InferBar snapshot --json`
 
 ## Pull Requests
 

@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Cache
 /// ─────
-/// Writes atomically to ~/Library/Caches/SystemMonitor/llamacpp_stats.json
+/// Writes atomically to ~/Library/Caches/InferBar/llamacpp_stats.json
 /// after every meaningful update so CLI or relaunches can hydrate immediately.
 final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
 
@@ -272,7 +272,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
 
     private static var cacheDir: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SystemMonitor")
+            .appendingPathComponent("InferBar")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -429,7 +429,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
 
         let queue = OperationQueue()
-        queue.name = "com.systemmonitor.llamacpp-sse"
+        queue.name = "com.inferbar.llamacpp-sse"
         queue.maxConcurrentOperationCount = 1
 
         let session = URLSession(configuration: cfg, delegate: self, delegateQueue: queue)

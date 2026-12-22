@@ -16,7 +16,7 @@ Machine: MBP 16" M1 Pro. Differentiator: LLM module. Interim UI: xbar.
 
 ## Ship today
 
-`Sources/SystemMonitor/`: `main.swift`, `App/`, `UI/`, `Core/`, `Collectors/` (CPU Memory Disk Network Battery Processes GPU SMC LMStudio). Zero deps. SPM macOS 14+.
+`Sources/InferBar/`: `main.swift`, `App/`, `UI/`, `Core/`, `Collectors/` (CPU Memory Disk Network Battery Processes GPU SMC LMStudio). Zero deps. SPM macOS 14+.
 
 xbar: `xbar-plugins/system-status.1m.sh` → shells out to snapshot.
 
@@ -40,7 +40,7 @@ xbar: `xbar-plugins/system-status.1m.sh` → shells out to snapshot.
 ## Layout (target)
 
 ```
-Sources/SystemMonitor/
+Sources/InferBar/
   App/          # M2+
   Collectors/   # present
   Store/        # M4

@@ -9,7 +9,7 @@ final class StatusItemManager: NSObject {
 
     private let statusItem: NSStatusItem
     private let popover: PopoverViewController
-    private let sampleQueue = DispatchQueue(label: "com.systemmonitor.sampler", qos: .userInitiated)
+    private let sampleQueue = DispatchQueue(label: "com.inferbar.sampler", qos: .userInitiated)
     private let updateTimer: DispatchSourceTimer
     private let collectors: [Collector] = [
         CPUCollector(), MemoryCollector(), DiskCollector(), NetworkCollector(),
@@ -35,7 +35,7 @@ final class StatusItemManager: NSObject {
         if let button = statusItem.button {
             let image = NSImage(
                 systemSymbolName: "gauge.with.dots.needle.67percent",
-                accessibilityDescription: "SystemMonitor"
+                accessibilityDescription: "InferBar"
             )
             image?.isTemplate = true
             button.image = image
@@ -126,7 +126,7 @@ final class StatusItemManager: NSObject {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit SystemMonitor", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit InferBar", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 

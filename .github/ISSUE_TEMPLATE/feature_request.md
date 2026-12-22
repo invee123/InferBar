@@ -1,13 +1,13 @@
 ---
 name: Feature request
-about: Suggest a feature or improvement for SystemMonitor
+about: Suggest a feature or improvement for InferBar
 title: ""
 labels: enhancement
 assignees: ""
 ---
 
 ## Problem or motivation
-What problem are you trying to solve or what information do you wish SystemMonitor showed?
+What problem are you trying to solve or what information do you wish InferBar showed?
 
 ## Proposed solution
 Describe the feature or behavior you'd like to see.

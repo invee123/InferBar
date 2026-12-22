@@ -31,7 +31,7 @@ M0–M3 done (18 Nov 2026). Icon-only status item + compact click popover. CLI `
 - [x] `SMCCollector` failed-open latch
 - [x] Right-click Quit menu + popover footer (`Activity Monitor`, `Quit`)
 - [x] `DiskCollector` counter-drop guard & `NetworkCollector` partial wrap handling
-- [x] xbar `SYSTEMMONITOR_BIN` walk when env is set-but-missing + macOS `OSThermalPressureLevel` names
+- [x] xbar binary walk when env is set-but-missing + macOS `OSThermalPressureLevel` names
 
 ## Not bugs
 

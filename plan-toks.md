@@ -11,7 +11,7 @@ Populate live inference metrics under `lmstudio` in `snapshot --json` and the me
 ## Current state (do not break)
 
 - `LMStudioCollector` → `GET {LMSTUDIO_URL}/api/v1/models` (default `http://localhost:1234`) → `server_up`, `model_count`, `loaded_model_ids`.
-- GUI samples ~1 Hz; CLI: `SystemMonitor snapshot --json`.
+- GUI samples ~1 Hz; CLI: `InferBar snapshot --json`.
 - Env override: `LMSTUDIO_URL`.
 
 ## Architecture
@@ -127,7 +127,7 @@ Capture ≥1 `input` and ≥1 `output` line each. Document:
 
 ## Step 1 — `LMStudioStreamMonitor` (new file)
 
-Path suggestion: `Sources/SystemMonitor/Collectors/LMStudioStreamMonitor.swift` (or `Core/`).
+Path suggestion: `Sources/InferBar/Collectors/LMStudioStreamMonitor.swift` (or `Core/`).
 
 Responsibilities:
 
@@ -138,7 +138,7 @@ Responsibilities:
 5. Apply input/output + 180s stale in-flight guard.
 6. On process exit/error: clear perf state; schedule reconnect with backoff 2→5→15→30s.
 7. **Atomic cache write** after each meaningful update:
-   - Dir: `~/Library/Caches/SystemMonitor/`
+   - Dir: `~/Library/Caches/InferBar/`
    - File: `lmstudio_stats.json`
    - Write temp + `replaceItem` / rename so CLI readers never see partial JSON.
 8. API for collector:
@@ -217,8 +217,8 @@ Compare tok/s to LM Studio UI during a known generation; note ±tolerance in spi
 | File | Action |
 |---|---|
 | `spike/lms-log-stream.md` | create (spike output) |
-| `Sources/SystemMonitor/Collectors/LMStudioStreamMonitor.swift` | create |
-| `Sources/SystemMonitor/Collectors/LMStudio.swift` | edit |
-| `Sources/SystemMonitor/App/AppDelegate.swift` | edit (startIfNeeded) |
-| `Sources/SystemMonitor/UI/ContentView.swift` | **DO NOT TOUCH** |
+| `Sources/InferBar/Collectors/LMStudioStreamMonitor.swift` | create |
+| `Sources/InferBar/Collectors/LMStudio.swift` | edit |
+| `Sources/InferBar/App/AppDelegate.swift` | edit (startIfNeeded) |
+| `Sources/InferBar/UI/ContentView.swift` | **DO NOT TOUCH** |
 | `STATUS.md` / `plan.md` | brief note when done (optional) |

@@ -1,9 +1,9 @@
 import AppKit
 import Foundation
 
-// SystemMonitor M2 — native menu-bar widget for system health + LM Studio.
-// CLI usage (xbar / manual):  SystemMonitor snapshot --json
-// GUI:                          SystemMonitor           → status item + popover
+// InferBar — native menu-bar widget for Apple Silicon & local LLM monitoring.
+// CLI usage (xbar / manual):  InferBar snapshot --json
+// GUI:                        InferBar                  → status item + popover
 
 setvbuf(stdout, nil, 2 /* _IOLBF */, 0) // don't lose output on crash
 

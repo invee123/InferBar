@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-APP_NAME="SystemMonitor"
+APP_NAME="InferBar"
 VERSION="1.0.0"
 CREATE_ZIP=false
 INSTALL_APP=false

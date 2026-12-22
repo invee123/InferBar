@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// SMC probe — M0 spike for SystemMonitor (no sudo required).
+// SMC probe — M0 spike for InferBar (no sudo required).
 // Opens the AppleSMC user client, enumerates all keys at runtime, reads every
 // float ("flt ") key, prints CPU/GPU die temps + PSTR power + OS thermal
 // pressure. Protocol transcribed from matti/power src/samplers/thermal.rs

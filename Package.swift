@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "SystemMonitor",
+    name: "InferBar",
     platforms: [
         .macOS(.v14)
     ],
     targets: [
         .executableTarget(
-            name: "SystemMonitor",
-            path: "Sources/SystemMonitor",
+            name: "InferBar",
+            path: "Sources/InferBar",
             linkerSettings: [
                 .linkedFramework("AppKit")
             ]

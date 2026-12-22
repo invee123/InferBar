@@ -15,7 +15,7 @@ import Foundation
 ///
 /// Cache
 /// ─────
-/// Writes atomically to ~/Library/Caches/SystemMonitor/lmstudio_stats.json
+/// Writes atomically to ~/Library/Caches/InferBar/lmstudio_stats.json
 /// after every meaningful update so the CLI can read stale-but-fresh data
 /// without spawning its own stream.
 
@@ -122,7 +122,7 @@ final class LMStudioStreamMonitor {
 
     private static var cacheDir: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SystemMonitor")
+            .appendingPathComponent("InferBar")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -347,7 +347,7 @@ final class LMStudioStreamMonitor {
         self.pipe = nil
     }
 
-    /// Previous SystemMonitor launches often left `lms log stream` orphans behind.
+    /// Previous InferBar launches often left `lms log stream` orphans behind.
     private func reapOrphanedLmsStreams() {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
@@ -644,7 +644,7 @@ final class LMStudioStreamMonitor {
 final class PipeLineReader {
     private let file: FileHandle
     private var buffer = Data()
-    private let queue = DispatchQueue(label: "com.systemmonitor.pipe-reader")
+    private let queue = DispatchQueue(label: "com.inferbar.pipe-reader")
     private var stopped = false
     /// Only signal once per incomplete line so we don't spam the monitor.
     private var signaledPartialInput = false

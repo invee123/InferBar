@@ -1,46 +1,46 @@
 #!/bin/bash
-# System status for xbar (SystemMonitor, plan §8 item 4).
+# System status for xbar (InferBar).
 # Interval comes from the filename: system-status.1m.sh -> every minute.
 #
 # One icon-only menu-bar item; the dropdown lists everything the native
 # collectors gather. The title turns into a red warning triangle when
 # something needs attention (low battery on battery power, degraded battery
-# health, LM Studio unreachable, or the SystemMonitor binary is missing).
+# health, LLM servers unreachable, or the InferBar binary is missing).
 #
 # Binary resolution (tried in order):
-#   1) $SYSTEMMONITOR_BIN if set and valid
-#   2) Walk upward from script location looking for .build/debug/SystemMonitor
+#   1) $INFERBAR_BIN if set and valid
+#   2) Walk upward from script location looking for .build/{debug,release}/InferBar
 #      (works whether symlinked from repo or copied to xbar/plugins dir)
-#   3) Common project locations under ~/Projects/
+#   3) Common install locations (/Applications/InferBar.app, ~/Projects/InferBar)
 
 set -u
-if [ -z "${SYSTEMMONITOR_BIN:-}" ] || [ ! -f "${SYSTEMMONITOR_BIN:-/nonexistent}" ]; then
+if [ -z "${INFERBAR_BIN:-}" ] || [ ! -f "${INFERBAR_BIN:-/nonexistent}" ]; then
   FOUND=""
   SELF="$(realpath "$0" 2>/dev/null)"
   if [ -n "$SELF" ]; then
-    # Walk upward from the script's directory, checking each parent for .build/debug/SystemMonitor
+    # Walk upward from the script's directory, checking each parent for .build/{debug,release}/InferBar
     CANDIDATE_DIR="$(dirname "$SELF")"
     while [ "$CANDIDATE_DIR" != "/" ] && [ -z "$FOUND" ]; do
-      if [ -f "${CANDIDATE_DIR}/.build/debug/SystemMonitor" ]; then
-        FOUND="${CANDIDATE_DIR}/.build/debug/SystemMonitor"
-      elif [ -f "${CANDIDATE_DIR}/.build/release/SystemMonitor" ]; then
-        FOUND="${CANDIDATE_DIR}/.build/release/SystemMonitor"
+      if [ -f "${CANDIDATE_DIR}/.build/debug/InferBar" ]; then
+        FOUND="${CANDIDATE_DIR}/.build/debug/InferBar"
+      elif [ -f "${CANDIDATE_DIR}/.build/release/InferBar" ]; then
+        FOUND="${CANDIDATE_DIR}/.build/release/InferBar"
       fi
       CANDIDATE_DIR="$(dirname "$CANDIDATE_DIR")"
     done
   fi
   if [ -n "$FOUND" ]; then
-    export SYSTEMMONITOR_BIN="$FOUND"
+    export INFERBAR_BIN="$FOUND"
   fi
 fi
 # Fallback: check common install locations
-if [ -z "${SYSTEMMONITOR_BIN:-}" ] || [ ! -f "${SYSTEMMONITOR_BIN:-/nonexistent}" ]; then
+if [ -z "${INFERBAR_BIN:-}" ] || [ ! -f "${INFERBAR_BIN:-/nonexistent}" ]; then
   for CANDIDATE in \
-    /Applications/SystemMonitor.app/Contents/MacOS/SystemMonitor \
-    ~/Projects/SystemMonitor/.build/release/SystemMonitor \
-    ~/Projects/SystemMonitor/.build/debug/SystemMonitor; do
+    /Applications/InferBar.app/Contents/MacOS/InferBar \
+    ~/Projects/InferBar/.build/release/InferBar \
+    ~/Projects/InferBar/.build/debug/InferBar; do
     if [ -f "$CANDIDATE" ]; then
-      export SYSTEMMONITOR_BIN="$CANDIDATE"
+      export INFERBAR_BIN="$CANDIDATE"
       break
     fi
   done
@@ -63,14 +63,14 @@ def human_rate(n):
     return human_bytes(n) + "/s"
 
 
-BIN = os.environ.get("SYSTEMMONITOR_BIN", "")
+BIN = os.environ.get("INFERBAR_BIN", "")
 if not BIN or not os.path.isfile(BIN):
     print("⚠️ | color=#ff3b30")
     print("---")
-    print("System Monitor · binary missing")
+    print("InferBar · binary missing")
     print("")
-    print("Build it first:  cd <repo> && swift build")
-    print("(or set SYSTEMMONITOR_BIN to the executable)")
+    print("Build it first:  cd <repo> && swift build -c release")
+    print("(or set INFERBAR_BIN to the executable)")
     sys.exit(0)
 
 try:
@@ -79,7 +79,7 @@ try:
 except Exception as e:
     print("⚠️ | color=#ff3b30")
     print("---")
-    print(f"System Monitor · snapshot failed: {e}")
+    print(f"InferBar · snapshot failed: {e}")
     sys.exit(0)
 
 batt = snap.get("battery") or {}
@@ -100,7 +100,7 @@ try:
     ts = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone().strftime("%a %b %d %H:%M:%S")
 except Exception:
     pass
-L.append(f"System Monitor · {ts}")
+L.append(f"InferBar · {ts}")
 for w in warnings:
     L.append("⚠️ " + w)
 

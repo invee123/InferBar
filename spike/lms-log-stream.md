@@ -57,7 +57,7 @@ lms log stream --source model --filter input,output --stats --json
 
 ## tok/s comparison to LM Studio UI
 First streaming request (50 tokens): **62.2 tok/s** — consistent with typical generation on this hardware.
-Validation (19 Nov, Qwen3.8-27B, 8 tokens): **10.3 tok/s** via SystemMonitor cache — matches live stream.
+Validation (19 Nov, Qwen3.8-27B, 8 tokens): **10.3 tok/s** via InferBar cache — matches live stream.
 
 ---
 
@@ -97,17 +97,17 @@ Reader loop exited (EOF)
 | Small non-stream completion | ✅ input + output; cache `tokens_per_sec=10.3`, `ttft_ms=1391.7` |
 | ~20 KiB prompt (multi-chunk) | ✅ input + output; `prompt_tokens=4063`, `tps≈9.9` |
 | CLI `snapshot --json` with GUI up | ✅ merges cache perf into `lmstudio` |
-| App spawn of `lms log stream` | ✅ long-lived child under SystemMonitor |
+| App spawn of `lms log stream` | ✅ long-lived child under InferBar |
 
 ## Deployment notes
 
 ```sh
 ./scripts/package-app.sh --install
-open -n /Applications/SystemMonitor.app
+open -n /Applications/InferBar.app
 ```
 
 Debug logging: `SYSMON_DEBUG=1` (`NSLog`)
-Cache: `~/Library/Caches/SystemMonitor/lmstudio_stats.json`
+Cache: `~/Library/Caches/InferBar/lmstudio_stats.json`
 
 ## Previous Issues (Resolved)
 

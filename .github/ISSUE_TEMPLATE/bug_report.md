@@ -16,7 +16,7 @@ A clear description of what went wrong and what you expected to happen.
 - **LLM backend** (if applicable: `llama-swap`, standalone `llama-server`, `LM Studio`, or none):
 
 ## Snapshot output
-If relevant (especially for sensor/SMC, memory, or LLM issues), please paste the relevant snippet from `SystemMonitor snapshot --json`:
+If relevant (especially for sensor/SMC, memory, or LLM issues), please paste the relevant snippet from `InferBar snapshot --json`:
 
 ```json
 ```
