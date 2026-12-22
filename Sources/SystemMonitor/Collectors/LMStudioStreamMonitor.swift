@@ -24,18 +24,8 @@ final class LMStudioStreamMonitor {
     static let shared = LMStudioStreamMonitor()
 
     static func debugLog(_ msg: String) {
-        NSLog("%@", "[LMStudioStreamMonitor] \(msg)")
-        let url = URL(fileURLWithPath: "/tmp/lmstudio-stream-debug.log")
-        let line = msg + "\n"
-        if let data = line.data(using: .utf8) {
-            if FileManager.default.fileExists(atPath: url.path),
-               let fh = try? FileHandle(forUpdating: url) {
-                defer { try? fh.close() }
-                _ = try? fh.seekToEnd()
-                try? fh.write(contentsOf: data)
-            } else {
-                try? data.write(to: url)
-            }
+        if ProcessInfo.processInfo.environment["SYSMON_DEBUG"] == "1" {
+            NSLog("%@", "[LMStudioStreamMonitor] \(msg)")
         }
     }
 

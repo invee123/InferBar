@@ -15,7 +15,9 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
     static let shared = LlamaCppStreamMonitor()
 
     static func debugLog(_ msg: String) {
-        NSLog("%@", "[LlamaCppStreamMonitor] \(msg)")
+        if ProcessInfo.processInfo.environment["SYSMON_DEBUG"] == "1" {
+            NSLog("%@", "[LlamaCppStreamMonitor] \(msg)")
+        }
     }
 
     // MARK: - Configuration (env-overridable)

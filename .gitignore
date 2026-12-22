@@ -1,6 +1,7 @@
 # SPM / local builds — never commit
 .build/
 .swiftpm/
+dist/
 
 # Xcode (if opened later)
 DerivedData/

@@ -102,12 +102,11 @@ Reader loop exited (EOF)
 ## Deployment notes
 
 ```sh
-swift build
-cp .build/debug/SystemMonitor /Users/grant/Desktop/SystemMonitor.app/Contents/MacOS/SystemMonitor
-killall SystemMonitor 2>/dev/null; open /Users/grant/Desktop/SystemMonitor.app
+./scripts/package-app.sh --install
+open -n /Applications/SystemMonitor.app
 ```
 
-Debug log (trimmed): `/tmp/lmstudio-stream-debug.log`
+Debug logging: `SYSMON_DEBUG=1` (`NSLog`)
 Cache: `~/Library/Caches/SystemMonitor/lmstudio_stats.json`
 
 ## Previous Issues (Resolved)

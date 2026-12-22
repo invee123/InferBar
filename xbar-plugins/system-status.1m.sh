@@ -33,11 +33,14 @@ if [ -z "${SYSTEMMONITOR_BIN:-}" ] || [ ! -f "${SYSTEMMONITOR_BIN:-/nonexistent}
     export SYSTEMMONITOR_BIN="$FOUND"
   fi
 fi
-# Fallback: check common project locations
+# Fallback: check common install locations
 if [ -z "${SYSTEMMONITOR_BIN:-}" ] || [ ! -f "${SYSTEMMONITOR_BIN:-/nonexistent}" ]; then
-  for DIR in ~/Projects/SystemMonitor /Users/grant/Projects/SystemMonitor; do
-    if [ -f "${DIR}/.build/debug/SystemMonitor" ]; then
-      export SYSTEMMONITOR_BIN="${DIR}/.build/debug/SystemMonitor"
+  for CANDIDATE in \
+    /Applications/SystemMonitor.app/Contents/MacOS/SystemMonitor \
+    ~/Projects/SystemMonitor/.build/release/SystemMonitor \
+    ~/Projects/SystemMonitor/.build/debug/SystemMonitor; do
+    if [ -f "$CANDIDATE" ]; then
+      export SYSTEMMONITOR_BIN="$CANDIDATE"
       break
     fi
   done

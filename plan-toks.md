@@ -85,13 +85,10 @@ Omit any perf field that is unknown/expired. Never invent zeros to “fill” th
 
 ### Implementation notes / lessons learned
 
-- After every `swift build`, must copy binary to app bundle:
-  ```sh
-  cp .build/debug/SystemMonitor /Users/grant/Desktop/SystemMonitor.app/Contents/MacOS/SystemMonitor
-  ```
+- After every `swift build`, package/install via `./scripts/package-app.sh --install`
 - Use `NSRecursiveLock` instead of `NSLock` due to nested lock acquisitions (handleOutput → writeCache)
 - Subprocess must spawn in `DispatchQueue.main.async` after AppKit init, not in init()
-- Debug logging: use NSLog + `/tmp/lmstudio-stream-debug.log` fallback (app stdout goes to system log)
+- Debug logging: gated on `SYSMON_DEBUG=1` via `NSLog`
 - **PipeLineReader must keep reading** when a chunk has no unquoted `\n` — 16 KiB pipe reads of large prompts are partial lines, not EOF
 - Scan NDJSON delimiters on raw `Data` (ASCII `"`, `\`, `\n`) so split UTF-8 chunks are never dropped
 - Wire `Process.terminationHandler` → backoff reconnect; fix TTL age to `now.timeIntervalSince(last)`
@@ -141,7 +138,7 @@ Responsibilities:
 5. Apply input/output + 180s stale in-flight guard.
 6. On process exit/error: clear perf state; schedule reconnect with backoff 2→5→15→30s.
 7. **Atomic cache write** after each meaningful update:
-   - Dir: `~/Library/Caches/com.systemmonitor.SystemMonitor/` (or `dev.grant.SystemMonitor` — match bundle id if any; else fixed folder name `SystemMonitor`)
+   - Dir: `~/Library/Caches/SystemMonitor/`
    - File: `lmstudio_stats.json`
    - Write temp + `replaceItem` / rename so CLI readers never see partial JSON.
 8. API for collector:
