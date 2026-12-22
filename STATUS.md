@@ -21,10 +21,17 @@ M0–M3 done (18 Nov 2026). Icon-only status item + compact click popover. CLI `
 
 ## Still open
 
-- [ ] SMC failed-open latch (`enumerated=true` then nil forever)
-- [ ] xbar `SYSTEMMONITOR_BIN` walk when env is set-but-missing
 - [ ] GPU utilization % via IOReport
 - [ ] Login item (SMAppService or documented manual)
+
+## Fixed (22 Dec 2026)
+
+- [x] RAM card: Activity Monitor breakdown, stacked bar, compression + ratio, swap usage/I/O, VM pressure
+- [x] Persistent collectors in `StatusItemManager` (no SMC key re-enumeration or 0.5 s sleep per tick)
+- [x] `SMCCollector` failed-open latch
+- [x] Right-click Quit menu + popover footer (`Activity Monitor`, `Quit`)
+- [x] `DiskCollector` counter-drop guard & `NetworkCollector` partial wrap handling
+- [x] xbar `SYSTEMMONITOR_BIN` walk when env is set-but-missing + macOS `OSThermalPressureLevel` names
 
 ## Not bugs
 

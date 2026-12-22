@@ -27,11 +27,12 @@ final class DiskCollector: Collector {
 
         if let (reads, writes) = ioStats() {
             defer { prevReads = reads; prevWrites = writes; prevTime = Date() }
-            if let pr = prevReads, let pw = prevWrites, let pt = prevTime {
+            if let pr = prevReads, let pw = prevWrites, let pt = prevTime,
+               reads >= pr, writes >= pw {
                 let dt = Date().timeIntervalSince(pt)
                 if dt > 0 {
-                    m["read_bytes_per_s"] = .num(rounded(Double(reads &- pr) / dt))
-                    m["write_bytes_per_s"] = .num(rounded(Double(writes &- pw) / dt))
+                    m["read_bytes_per_s"] = .num(rounded(Double(reads - pr) / dt))
+                    m["write_bytes_per_s"] = .num(rounded(Double(writes - pw) / dt))
                 }
             }
         }

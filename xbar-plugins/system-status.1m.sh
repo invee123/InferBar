@@ -15,16 +15,22 @@
 
 set -u
 if [ -z "${SYSTEMMONITOR_BIN:-}" ] || [ ! -f "${SYSTEMMONITOR_BIN:-/nonexistent}" ]; then
+  FOUND=""
   SELF="$(realpath "$0" 2>/dev/null)"
   if [ -n "$SELF" ]; then
     # Walk upward from the script's directory, checking each parent for .build/debug/SystemMonitor
     CANDIDATE_DIR="$(dirname "$SELF")"
-    while [ "$CANDIDATE_DIR" != "/" ] && [ -z "${SYSTEMMONITOR_BIN:-}" ]; do
+    while [ "$CANDIDATE_DIR" != "/" ] && [ -z "$FOUND" ]; do
       if [ -f "${CANDIDATE_DIR}/.build/debug/SystemMonitor" ]; then
-        export SYSTEMMONITOR_BIN="${CANDIDATE_DIR}/.build/debug/SystemMonitor"
+        FOUND="${CANDIDATE_DIR}/.build/debug/SystemMonitor"
+      elif [ -f "${CANDIDATE_DIR}/.build/release/SystemMonitor" ]; then
+        FOUND="${CANDIDATE_DIR}/.build/release/SystemMonitor"
       fi
       CANDIDATE_DIR="$(dirname "$CANDIDATE_DIR")"
     done
+  fi
+  if [ -n "$FOUND" ]; then
+    export SYSTEMMONITOR_BIN="$FOUND"
   fi
 fi
 # Fallback: check common project locations
@@ -123,8 +129,8 @@ if smc:
         L.append(f"System power {smc['system_power_watts']:.0f} W")
     tp = smc.get("thermal_pressure_level")
     if tp is not None:
-        names = ("nominal", "fair", "serious", "critical")
-        L.append(f"Thermal pressure: {names[tp] if 0 <= tp < 4 else tp}")
+        names = {0: "nominal", 1: "moderate", 2: "heavy", 3: "trapping", 4: "sleeping"}
+        L.append(f"Thermal pressure: {names.get(int(tp), tp)}")
 
 gpu = snap.get("gpu") or {}
 if gpu:
@@ -144,21 +150,39 @@ if mem and mem.get("total_bytes"):
     L.append("")
     L.append("🧠 Memory")
     t, u = mem["total_bytes"], mem.get("used_bytes", 0)
-    L.append(f"{human_bytes(u)} used of {human_bytes(t)} ({100.0 * u / t:.0f}%)")
+    pressure = mem.get("pressure_name")
+    p_suffix = f" · {pressure}" if pressure else ""
+    L.append(f"{human_bytes(u)} used of {human_bytes(t)} ({100.0 * u / t:.0f}%){p_suffix}")
     parts = []
-    if "free_bytes" in mem:
-        parts.append(f"free {human_bytes(mem['free_bytes'])}")
-    if "available_bytes" in mem:
-        parts.append(f"available {human_bytes(mem['available_bytes'])}")
-    L.append(" · ".join(parts))
-    parts = []
+    if "app_bytes" in mem:
+        parts.append(f"app {human_bytes(mem['app_bytes'])}")
     if "wired_bytes" in mem:
         parts.append(f"wired {human_bytes(mem['wired_bytes'])}")
+    if "cached_bytes" in mem:
+        parts.append(f"cached {human_bytes(mem['cached_bytes'])}")
+    if "free_bytes" in mem:
+        parts.append(f"free {human_bytes(mem['free_bytes'])}")
+    if parts:
+        L.append(" · ".join(parts))
     if "compressed_bytes" in mem:
-        parts.append(f"compressed {human_bytes(mem['compressed_bytes'])}")
-    L.append(" · ".join(parts))
-    if mem.get("swap_total_bytes"):
-        L.append(f"Swap {human_bytes(mem.get('swap_used_bytes', 0))} of {human_bytes(mem['swap_total_bytes'])}")
+        comp_line = f"Compressed {human_bytes(mem['compressed_bytes'])}"
+        raw = mem.get("uncompressed_in_compressor_bytes")
+        ratio = mem.get("compression_ratio")
+        if raw:
+            extra = f"{human_bytes(raw)} raw"
+            if ratio:
+                extra += f" · {ratio:.2f}×"
+            comp_line += f" ({extra})"
+        L.append(comp_line)
+    if "swap_total_bytes" in mem:
+        swap_line = f"Swap {human_bytes(mem.get('swap_used_bytes', 0))} of {human_bytes(mem['swap_total_bytes'])}"
+        s_in = mem.get("swap_in_bytes_per_s", 0)
+        s_out = mem.get("swap_out_bytes_per_s", 0)
+        if s_in >= 1024 or s_out >= 1024:
+            swap_line += f" (in {human_rate(s_in)} · out {human_rate(s_out)})"
+        if mem.get("swap_encrypted"):
+            swap_line += " · encrypted"
+        L.append(swap_line)
 
 dsk = snap.get("disk") or {}
 if dsk and dsk.get("total_bytes"):

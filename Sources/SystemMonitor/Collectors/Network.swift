@@ -18,18 +18,14 @@ final class NetworkCollector: Collector {
         guard let (rx, tx) = interfaceBytes() else { return nil }
         defer { prevRx = rx; prevTx = tx; prevTime = Date() }
 
-        // Detect 32-bit counter wrap (ifi_ibytes/obytes cap at ~4 GB per boot).
-        // If the new raw value is less than the previous one, a wrap occurred in
-        // between — skip this sample to avoid a ~2^64 spike.
-        if let prx = prevRx, rx < prx { return nil }
-        if let ptx = prevTx, tx < ptx { return nil }
-
         var m: Metrics = [:]
-        if let prx = prevRx, let ptx = prevTx, let pt = prevTime {
+        // Detect 32-bit counter wrap (ifi_ibytes/obytes cap at ~4 GB per boot).
+        // Skip rate emission on wrap instead of dropping the whole sample (Wi-Fi stays intact).
+        if let prx = prevRx, let ptx = prevTx, let pt = prevTime, rx >= prx, tx >= ptx {
             let dt = Date().timeIntervalSince(pt)
             if dt > 0 {
-                m["rx_bytes_per_s"] = .num(rounded(Double(rx &- prx) / dt))
-                m["tx_bytes_per_s"] = .num(rounded(Double(tx &- ptx) / dt))
+                m["rx_bytes_per_s"] = .num(rounded(Double(rx - prx) / dt))
+                m["tx_bytes_per_s"] = .num(rounded(Double(tx - ptx) / dt))
             }
         }
 

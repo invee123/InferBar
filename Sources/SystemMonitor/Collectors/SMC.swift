@@ -9,7 +9,7 @@ func _notifyGetState(_ token: Int32, _ value: UnsafeMutablePointer<Int64>?) -> I
 @_silgen_name("notify_cancel")
 func _notifyCancel(_ token: Int32) -> Int32
 
-/// OS thermal pressure level (0 nominal, 1|10 fair, 2|20 serious, 3|30 critical).
+/// OSThermalPressureLevel on macOS (0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping).
 func osThermalPressure() -> Int64? {
     var token: Int32 = 0
     let kr = _notifyRegisterCheck("com.apple.system.thermalpressurelevel", &token)
@@ -33,12 +33,15 @@ final class SMCCollector: Collector {
 
     func sample() -> Metrics? {
         if !enumerated {
-            enumerated = true
             do {
                 let c = try SMCClient()
-                tempKeys = c.enumerateTempKeys()
+                let keys = c.enumerateTempKeys()
                 client = c
-            } catch { return nil }
+                tempKeys = keys
+                enumerated = !keys.isEmpty
+            } catch {
+                return nil
+            }
         }
         guard let c = client else { return nil }
 

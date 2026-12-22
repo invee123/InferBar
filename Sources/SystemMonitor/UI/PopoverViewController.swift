@@ -5,9 +5,19 @@ final class PopoverViewController: NSPopover {
 
     private lazy var contentVC = PopoverContentViewController()
 
+    var onQuit: (() -> Void)? {
+        get { contentVC.onQuit }
+        set { contentVC.onQuit = newValue }
+    }
+
+    var onOpenActivityMonitor: (() -> Void)? {
+        get { contentVC.onOpenActivityMonitor }
+        set { contentVC.onOpenActivityMonitor = newValue }
+    }
+
     override init() {
         super.init()
-        self.contentSize = NSSize(width: 400, height: 220)
+        self.contentSize = NSSize(width: 400, height: 380)
         self.behavior = .transient
         self.contentViewController = contentVC
     }
