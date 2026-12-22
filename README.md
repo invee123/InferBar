@@ -96,6 +96,10 @@ InferBar is **100% local**:
 - Spike notes: [`spike/results.md`](spike/results.md)
 - xbar plugin: [`xbar-plugins/`](xbar-plugins/)
 
+## Support
+
+If InferBar is useful to you, consider supporting development via [GitHub Sponsors](https://github.com/sponsors/invee123) or [Ko-fi](https://ko-fi.com/grantmarsh).
+
 ## Contributing & License
 
 Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md).
