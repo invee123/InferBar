@@ -3,13 +3,15 @@ import Darwin
 
 /// CPU utilization from host_processor_info tick deltas, plus core topology
 /// and load averages. First sample primes the delta state (utilization 0).
-final class CPUCollector: Collector {
-    let name = "cpu"
-    let interval: TimeInterval = 1.0
+public final class CPUCollector: Collector {
+    public let name = "cpu"
+    public let interval: TimeInterval = 1.0
 
     private var prevTicks: [[UInt32]] = []
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         guard let ticks = readTicks() else { return nil }
         defer { prevTicks = ticks }
 

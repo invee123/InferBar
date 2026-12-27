@@ -11,11 +11,13 @@ import Foundation
 /// that parses NDJSON events and keeps an atomic cache file on disk.  On each
 /// sample the collector reads from that cache (zero idle overhead: no spawn).
 
-final class LMStudioCollector: Collector {
-    let name = "lmstudio"
-    let interval: TimeInterval = 5.0
+public final class LMStudioCollector: Collector {
+    public let name = "lmstudio"
+    public let interval: TimeInterval = 5.0
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         // ── 1. Models poll (2 s timeout) ────────────────────────────────
         var base = ProcessInfo.processInfo.environment["LMSTUDIO_URL"] ?? "http://localhost:1234"
         while base.hasSuffix("/") { base.removeLast() }

@@ -2,28 +2,28 @@ import Foundation
 
 /// JSON-friendly metric value. Kept flat on purpose so the CLI can emit
 /// stable JSON without third-party dependencies (plan §5).
-enum Value: Equatable {
+public enum Value: Equatable {
     case num(Double)
     case str(String)
     case bool(Bool)
     case arr([Value])
     case obj([String: Value])
 
-    var double: Double? { if case .num(let d) = self { return d }; return nil }
-    var int: Int? { guard let d = double else { return nil }; return Int(d.rounded()) }
-    var string: String? { if case .str(let s) = self { return s }; return nil }
-    var bool: Bool? { if case .bool(let b) = self { return b }; return nil }
-    var array: [Value]? { if case .arr(let a) = self { return a }; return nil }
+    public var double: Double? { if case .num(let d) = self { return d }; return nil }
+    public var int: Int? { guard let d = double else { return nil }; return Int(d.rounded()) }
+    public var string: String? { if case .str(let s) = self { return s }; return nil }
+    public var bool: Bool? { if case .bool(let b) = self { return b }; return nil }
+    public var array: [Value]? { if case .arr(let a) = self { return a }; return nil }
 }
 
 /// Safely extract a Metrics dictionary from a Value (must be `.obj`).
-func metrics(_ v: Value?) -> [String: Value]? {
+public func metrics(_ v: Value?) -> [String: Value]? {
     guard case .obj(let m)? = v else { return nil }
     return m
 }
 
 /// Safely extract an array of Values from a Value (must be `.arr`).
-func valueArr(_ v: Value?) -> [Value]? {
+public func valueArr(_ v: Value?) -> [Value]? {
     guard case .arr(let a)? = v else { return nil }
     return a
 }
@@ -31,7 +31,7 @@ func valueArr(_ v: Value?) -> [Value]? {
 // Custom Codable on purpose: the synthesized conformance for enums with
 // associated values emits {"num":{"_0":1}} — we want plain JSON scalars.
 extension Value: Codable {
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let b = try? c.decode(Bool.self) { self = .bool(b) }
         else if let d = try? c.decode(Double.self) { self = .num(d) }
@@ -40,7 +40,7 @@ extension Value: Codable {
         else { self = .obj(try c.decode([String: Value].self)) }
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
         switch self {
         case .num(let d): try c.encode(d)
@@ -53,4 +53,4 @@ extension Value: Codable {
 }
 
 /// A collector's output: metric name -> value.
-typealias Metrics = [String: Value]
+public typealias Metrics = [String: Value]

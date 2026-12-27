@@ -3,7 +3,7 @@ import Darwin
 
 /// A data source for one UI module. `sample()` returns nil when the module is
 /// unavailable on this machine; the UI hides it (plan §5 graceful degradation).
-protocol Collector: AnyObject {
+public protocol Collector: AnyObject {
     /// Stable identifier, e.g. "cpu". Used as the JSON key in snapshots.
     var name: String { get }
     /// Suggested sampling interval in seconds.

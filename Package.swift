@@ -6,13 +6,22 @@ let package = Package(
     platforms: [
         .macOS(.v14)
     ],
+    products: [
+        .library(name: "InferBarCore", targets: ["InferBarCore"]),
+        .executable(name: "InferBar", targets: ["InferBar"])
+    ],
     targets: [
-        .executableTarget(
-            name: "InferBar",
-            path: "Sources/InferBar",
+        .target(
+            name: "InferBarCore",
+            path: "Sources/InferBarCore",
             linkerSettings: [
                 .linkedFramework("AppKit")
             ]
+        ),
+        .executableTarget(
+            name: "InferBar",
+            dependencies: ["InferBarCore"],
+            path: "Sources/InferBar"
         )
     ]
 )

@@ -3,14 +3,16 @@ import Darwin
 
 /// Process count + top consumers via proc_listpids / proc_pidinfo(PROC_PIDTASKINFO).
 /// First sample primes the CPU tick deltas (top_cpu empty on first pass).
-final class ProcessesCollector: Collector {
-    let name = "processes"
-    let interval: TimeInterval = 2.0
+public final class ProcessesCollector: Collector {
+    public let name = "processes"
+    public let interval: TimeInterval = 2.0
 
     private var prevTicks: [pid_t: UInt64] = [:]
     private var prevTime: Date?
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         guard let pids = listPids() else { return nil }
         let now = Date()
         let dt = prevTime.map { now.timeIntervalSince($0) } ?? 0

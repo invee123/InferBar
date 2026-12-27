@@ -2,9 +2,9 @@ import Foundation
 import Darwin
 
 /// RAM usage, compression, swap, and memory pressure from host_statistics64 + sysctl.
-final class MemoryCollector: Collector {
-    let name = "memory"
-    let interval: TimeInterval = 1.0
+public final class MemoryCollector: Collector {
+    public let name = "memory"
+    public let interval: TimeInterval = 1.0
 
     private struct CounterSample {
         let swapins: UInt64
@@ -16,7 +16,9 @@ final class MemoryCollector: Collector {
 
     private var prev: CounterSample?
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         var stats = vm_statistics64_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
         let kr = withUnsafeMutablePointer(to: &stats) { ptr in

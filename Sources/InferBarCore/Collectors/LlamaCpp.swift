@@ -10,11 +10,13 @@ import Foundation
 /// Fallback mode (standalone `llama-server` without `llama-swap`):
 /// If `/running` returns HTTP 404, queries `GET /v1/models` and best-effort
 /// `GET /metrics` (Prometheus) without ever calling `/props`.
-final class LlamaCppCollector: Collector {
-    let name = "llamacpp"
-    let interval: TimeInterval = 5.0
+public final class LlamaCppCollector: Collector {
+    public let name = "llamacpp"
+    public let interval: TimeInterval = 5.0
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         let base = LlamaCppStreamMonitor.resolvedBaseURL
         guard let runningResp = httpGet(urlString: base + "/running", timeout: 1.5) else {
             return nil

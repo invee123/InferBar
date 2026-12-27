@@ -6,11 +6,13 @@ import IOKit
 /// TODO(M2+): utilization % and power W need IOReport subscriptions plus CLPC
 /// channel-table mapping (see spike/reference/macmon-sources.rs) — high risk,
 /// deferred; macmon remains the source of truth for those.
-final class GPUCollector: Collector {
-    let name = "gpu"
-    let interval: TimeInterval = 1.0
+public final class GPUCollector: Collector {
+    public let name = "gpu"
+    public let interval: TimeInterval = 1.0
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         var m: Metrics = [:]
         guard let match = IOServiceMatching("AGXAccelerator") else { return nil }
         var iter: io_iterator_t = 0

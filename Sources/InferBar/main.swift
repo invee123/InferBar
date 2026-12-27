@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import InferBarCore
 
 // InferBar — native menu-bar widget for Apple Silicon & local LLM monitoring.
 // CLI usage (xbar / manual):  InferBar snapshot --json

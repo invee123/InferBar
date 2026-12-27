@@ -23,15 +23,17 @@ func osThermalPressure() -> Int64? {
 /// Die temps + system power from the AppleSMC user client. Temp keys are
 /// enumerated once at first sample; per-sample reads touch only the cached
 /// ~50 keys (Tp/Te/Ts = CPU, Tg = GPU, PSTR = total system power).
-final class SMCCollector: Collector {
-    let name = "smc"
-    let interval: TimeInterval = 2.0
+public final class SMCCollector: Collector {
+    public let name = "smc"
+    public let interval: TimeInterval = 2.0
 
     private var client: SMCClient?
     private var tempKeys: [String] = []
     private var enumerated = false
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         if !enumerated {
             do {
                 let c = try SMCClient()

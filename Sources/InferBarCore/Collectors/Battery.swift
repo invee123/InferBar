@@ -3,11 +3,13 @@ import IOKit
 
 /// Battery state from AppleSmartBattery properties (no sudo required).
 /// Returns nil on machines without a battery service.
-final class BatteryCollector: Collector {
-    let name = "battery"
-    let interval: TimeInterval = 5.0
+public final class BatteryCollector: Collector {
+    public let name = "battery"
+    public let interval: TimeInterval = 5.0
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }

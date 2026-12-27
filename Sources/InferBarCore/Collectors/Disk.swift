@@ -4,15 +4,17 @@ import IOKit
 
 /// Disk capacity via statfs("/"), throughput from IOBlockStorageDriver
 /// "Statistics" byte counters (deltas). First sample primes the delta state.
-final class DiskCollector: Collector {
-    let name = "disk"
-    let interval: TimeInterval = 1.0
+public final class DiskCollector: Collector {
+    public let name = "disk"
+    public let interval: TimeInterval = 1.0
 
     private var prevReads: UInt64?
     private var prevWrites: UInt64?
     private var prevTime: Date?
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         var m: Metrics = [:]
 
         var fs = statfs()

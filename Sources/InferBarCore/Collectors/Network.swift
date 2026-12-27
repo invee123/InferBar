@@ -6,15 +6,17 @@ import CoreWLAN
 /// from CoreWLAN. Note: ifi_ibytes/obytes are 32-bit on macOS and wrap at
 /// ~4 GB per interface since boot — deltas handle normal use, a wrap shows
 /// as one spike (documented in results.md).
-final class NetworkCollector: Collector {
-    let name = "network"
-    let interval: TimeInterval = 1.0
+public final class NetworkCollector: Collector {
+    public let name = "network"
+    public let interval: TimeInterval = 1.0
 
     private var prevRx: UInt64?
     private var prevTx: UInt64?
     private var prevTime: Date?
 
-    func sample() -> Metrics? {
+    public init() {}
+
+    public func sample() -> Metrics? {
         guard let (rx, tx) = interfaceBytes() else { return nil }
         defer { prevRx = rx; prevTx = tx; prevTime = Date() }
 
