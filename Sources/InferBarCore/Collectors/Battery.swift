@@ -18,35 +18,27 @@ public final class BatteryCollector: Collector {
         guard IORegistryEntryCreateCFProperties(service, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
               let dict = props?.takeRetainedValue() as? [String: Any] else { return nil }
 
-        func num(_ key: String) -> Double? { (dict[key] as? NSNumber)?.doubleValue }
-        // On macOS 27 Design/FullChargeCapacity live only inside the BatteryData
-        // property. IOKit hands it back as a dictionary (ioreg renders that as an
-        // ASCII blob); scan for "Key"=number if some OS ships it as a string.
-        func blobNum(_ key: String) -> Double? {
-            switch dict["BatteryData"] {
-            case let d as [String: Any]:
-                if let n = d[key] as? NSNumber { return n.doubleValue }
-                if let s = d[key] as? String { return Double(s) }
-                return nil
-            case let blob as String:
-                let needle = "\"\(key)\"="
-                guard let r = blob.range(of: needle) else { return nil }
-                var s = Substring(blob[r.upperBound...])
-                while let c = s.first, !c.isNumber && c != "." { s.removeFirst() }
-                // Strip trailing non-numeric chars (usually a closing quote)
-                while s.last.map({ !$0.isNumber && $0 != "." }) ?? false { s.removeLast() }
-                return Double(s)
-            default:
-                return nil
-            }
+        return Self.parseMetrics(from: dict)
+    }
+
+    /// Parses AppleSmartBattery IORegistry properties into collector metrics.
+    static func parseMetrics(from dict: [String: Any]) -> Metrics {
+        func num(_ key: String) -> Double? {
+            guard let v = (dict[key] as? NSNumber)?.doubleValue, v.isFinite else { return nil }
+            return v
         }
+        let batteryData = dict["BatteryData"]
+
         var m: Metrics = [:]
 
         if let cur = num("CurrentCapacity"), let maxCap = num("MaxCapacity"), maxCap > 0 {
             m["percent"] = .num(rounded(100.0 * cur / maxCap))
         }
-        if let design = num("DesignCapacity") ?? blobNum("DesignCapacity"), design > 0,
-           let full = num("FullChargeCapacity") ?? blobNum("FullChargeCapacity") ?? blobNum("AppleRawMaxCapacity") {
+        if let design = num("DesignCapacity") ?? batteryDataNumber("DesignCapacity", in: batteryData),
+           design > 0,
+           let full = num("FullChargeCapacity")
+               ?? batteryDataNumber("FullChargeCapacity", in: batteryData)
+               ?? batteryDataNumber("AppleRawMaxCapacity", in: batteryData) {
             m["health_pct"] = .num(rounded(100.0 * full / design))
         }
         if let cycles = num("CycleCount") { m["cycle_count"] = .num(cycles) }
@@ -59,5 +51,51 @@ public final class BatteryCollector: Collector {
             m["power_watts"] = .num(rounded(v * i / 1_000_000.0))
         }
         return m
+    }
+
+    /// Extracts a numeric value for `key` from `BatteryData`, which IOKit usually
+    /// returns as a dictionary (`[String: Any]`) or, on some OS builds, as an
+    /// ioreg-formatted ASCII string (`{"DesignCapacity"=8694,...}`).
+    static func batteryDataNumber(_ key: String, in batteryData: Any?) -> Double? {
+        switch batteryData {
+        case let d as [String: Any]:
+            if let n = d[key] as? NSNumber {
+                let v = n.doubleValue
+                return v.isFinite ? v : nil
+            }
+            if let s = d[key] as? String, let v = Double(s.trimmingCharacters(in: .whitespaces)), v.isFinite {
+                return v
+            }
+            return nil
+        case let blob as String:
+            let needle = "\"\(key)\"="
+            guard let r = blob.range(of: needle) else { return nil }
+            var idx = r.upperBound
+            while idx < blob.endIndex, blob[idx].isWhitespace || blob[idx] == "\"" {
+                idx = blob.index(after: idx)
+            }
+            let numStart = idx
+            if idx < blob.endIndex, blob[idx] == "-" || blob[idx] == "+" {
+                idx = blob.index(after: idx)
+            }
+            var sawDigit = false
+            var sawDot = false
+            while idx < blob.endIndex {
+                let c = blob[idx]
+                if c.isASCII && c.isNumber {
+                    sawDigit = true
+                    idx = blob.index(after: idx)
+                } else if c == "." && !sawDot {
+                    sawDot = true
+                    idx = blob.index(after: idx)
+                } else {
+                    break
+                }
+            }
+            guard sawDigit, let value = Double(blob[numStart..<idx]), value.isFinite else { return nil }
+            return value
+        default:
+            return nil
+        }
     }
 }

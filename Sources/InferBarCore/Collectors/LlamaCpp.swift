@@ -129,31 +129,34 @@ public final class LlamaCppCollector: Collector {
         if let metricsResp = httpGet(urlString: base + "/metrics", timeout: 0.8),
            metricsResp.statusCode == 200,
            let text = String(data: metricsResp.data, encoding: .utf8) {
-            let parsed = parsePrometheusMetrics(text)
+            let parsed = Self.parsePrometheusMetrics(text)
             m.merge(parsed) { _, new in new }
         }
 
         return m
     }
 
-    private func parsePrometheusMetrics(_ text: String) -> Metrics {
+    static func parsePrometheusMetrics(_ text: String) -> Metrics {
         var m: Metrics = [:]
         var hasData = false
-        for rawLine in text.split(separator: "\n") {
+        for rawLine in text.split(whereSeparator: \.isNewline) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
-            guard let value = extractPrometheusValue(from: line) else { continue }
+            guard let (metricName, value) = extractPrometheusMetric(from: line) else { continue }
 
-            if line.hasPrefix("llamacpp:prompt_tokens_seconds") {
+            switch metricName {
+            case "llamacpp:prompt_tokens_seconds":
                 if value > 0 { m["prompt_tokens_per_sec"] = .num(rounded(value, 1)) }
                 hasData = true
-            } else if line.hasPrefix("llamacpp:predicted_tokens_seconds") {
+            case "llamacpp:predicted_tokens_seconds":
                 if value > 0 { m["tokens_per_sec"] = .num(rounded(value, 1)) }
                 hasData = true
-            } else if line.hasPrefix("llamacpp:requests_processing") {
+            case "llamacpp:requests_processing":
                 m["inference_active"] = .bool(value > 0)
                 m["in_flight_requests"] = .num(value)
                 hasData = true
+            default:
+                break
             }
         }
         if hasData {
@@ -162,10 +165,48 @@ public final class LlamaCppCollector: Collector {
         return m
     }
 
-    private func extractPrometheusValue(from line: String) -> Double? {
-        let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-        guard parts.count >= 2 else { return nil }
-        return Double(parts.last!)
+    /// Parses one Prometheus exposition line: `metric_name[{labels}] value [timestamp]`.
+    static func extractPrometheusMetric(from line: String) -> (name: String, value: Double)? {
+        guard let nameEnd = line.firstIndex(where: { $0 == "{" || $0 == " " || $0 == "\t" }) else {
+            return nil
+        }
+        let metricName = String(line[..<nameEnd])
+        guard !metricName.isEmpty else { return nil }
+
+        let remainder: Substring
+        if line[nameEnd] == "{" {
+            // Find the closing brace (respecting quoted label values).
+            var idx = line.index(after: nameEnd)
+            var inQuotes = false
+            var escape = false
+            var closeBrace: String.Index?
+            while idx < line.endIndex {
+                let c = line[idx]
+                if escape {
+                    escape = false
+                } else if c == "\\" && inQuotes {
+                    escape = true
+                } else if c == "\"" {
+                    inQuotes.toggle()
+                } else if c == "}" && !inQuotes {
+                    closeBrace = idx
+                    break
+                }
+                idx = line.index(after: idx)
+            }
+            guard let endBrace = closeBrace else { return nil }
+            remainder = line[line.index(after: endBrace)...]
+        } else {
+            remainder = line[nameEnd...]
+        }
+
+        let valueTokens = remainder.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        guard let valueToken = valueTokens.first,
+              let value = Double(valueToken),
+              value.isFinite else {
+            return nil
+        }
+        return (metricName, value)
     }
 
     // MARK: - HTTP helper
