@@ -225,6 +225,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
 
         guard let slot = activeSlot else {
             slotProgress = nil
+            endSlotTurnLocked(modelID: modelID)
             return
         }
 
@@ -303,6 +304,26 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
             )
             writeCacheLocked()
         }
+    }
+
+    /// Idle slots mean the turn they reported is over. A standalone llama-server
+    /// sends nothing else to say so; llama-swap's inflight events win while they
+    /// still track a request. Caller must hold `lock`.
+    private func endSlotTurnLocked(modelID: String) {
+        guard inFlightRequests.isEmpty else { return }
+        // A one-shot CLI run starts with empty memory, so a flag an earlier run
+        // left behind is only in the cache.
+        let cached = state.lastRequestAt == nil
+            ? Self.readCache(from: cacheFileURL, ttl: rateDisplayTTL)
+            : nil
+        if cached?["inference_active"]?.bool == true, cached?["active_model_id"]?.string == modelID {
+            hydrateFromCacheLocked() // loads as idle
+        } else if !state.inferenceActive && state.inFlight == 0 {
+            return
+        }
+        state.inferenceActive = false
+        state.inFlight = 0
+        writeCacheLocked()
     }
 
     // MARK: - Cache path & serialization

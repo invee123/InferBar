@@ -121,6 +121,38 @@ import Testing
         }
     }
 
+    private let idleSlots: [[String: Any]] = [["is_processing": false, "id_task": 1]]
+
+    @Test func idleSlotsEndTheTurnOnAStandaloneServer() throws {
+        try withMonitor { monitor, _ in
+            let start = Date()
+            monitor.applySlots(slot(prompt: 100, decoded: 5), modelID: "q", now: start)
+            monitor.applySlots(idleSlots, modelID: "q", now: start.addingTimeInterval(1))
+            let snap = try #require(monitor.snapshotPerf(now: start.addingTimeInterval(1)))
+            #expect(snap["inference_active"]?.bool == false)
+            #expect(snap["in_flight_requests"]?.double == 0)
+        }
+    }
+
+    @Test func aOneShotRunClearsTheRunningFlagAnEarlierRunCached() throws {
+        try withMonitor { monitor, cache in
+            monitor.applySlots(slot(prompt: 100, decoded: 5), modelID: "q", now: Date())
+            // The next `snapshot --json` run: empty memory, same cache.
+            let next = LlamaCppStreamMonitor(cacheDirectory: cache.deletingLastPathComponent())
+            next.applySlots(idleSlots, modelID: "q", now: Date())
+            #expect(next.snapshotPerf()?["inference_active"]?.bool == false)
+            #expect(LlamaCppStreamMonitor.readCache(from: cache)?["inference_active"]?.bool == false)
+        }
+    }
+
+    @Test func idleSlotsDoNotOverrideLlamaSwapsInflightEvents() throws {
+        try withMonitor { monitor, _ in
+            monitor.handleSSELine(sse("inflight", ["operation": "upsert", "request": ["id": "1", "model": "q"]]))
+            monitor.applySlots(idleSlots, modelID: "q", now: Date())
+            #expect(monitor.snapshotPerf()?["inference_active"]?.bool == true)
+        }
+    }
+
     @Test func stopPersistsAnIdleState() throws {
         try withMonitor { monitor, cache in
             monitor.applySlots(slot(prompt: 1, decoded: 0), modelID: "q", now: Date())
