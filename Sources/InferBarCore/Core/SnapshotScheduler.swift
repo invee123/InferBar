@@ -41,7 +41,7 @@ final class SnapshotScheduler {
         fastCollectors: [Collector],
         asyncCollectors: [Collector],
         tickInterval: TimeInterval = 1.0,
-        intervalTolerance: TimeInterval = 0.05,
+        intervalTolerance: TimeInterval = 0.2, // above the timer's 0.1 s leeway
         primeDelay: TimeInterval = 0.5,
         staleAfter: TimeInterval = 5,
         now: @escaping () -> Date = Date.init,
@@ -271,6 +271,8 @@ final class SnapshotScheduler {
             guard !inFlightAsync.contains(collector.name) else { continue }
             guard isDueLocked(collector, at: date, force: force) else { continue }
             inFlightAsync.insert(collector.name)
+            // Timed from dispatch, so the sample's duration isn't added to the interval.
+            lastSampledAt[collector.name] = date
             selected.append(collector)
         }
         toRun = selected
@@ -293,7 +295,6 @@ final class SnapshotScheduler {
                     } else {
                         self.latestMetrics.removeValue(forKey: collector.name)
                     }
-                    self.lastSampledAt[collector.name] = completedAt
                     snapshot = self.buildSnapshotLocked(at: completedAt)
                 }
                 self.lock.unlock()
@@ -308,7 +309,7 @@ final class SnapshotScheduler {
     private func isDueLocked(_ collector: Collector, at date: Date, force: Bool) -> Bool {
         if force { return true }
         guard let last = lastSampledAt[collector.name] else { return true }
-        let tol = min(intervalTolerance, collector.interval * 0.1)
+        let tol = min(intervalTolerance, collector.interval * 0.25)
         return date.timeIntervalSince(last) >= max(0, collector.interval - tol)
     }
 

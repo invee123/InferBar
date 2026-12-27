@@ -12,7 +12,7 @@ import Foundation
 /// `GET /metrics` (Prometheus) without ever calling `/props`.
 public final class LlamaCppCollector: Collector {
     public let name = "llamacpp"
-    public let interval: TimeInterval = 5.0
+    public let interval: TimeInterval = 1.0
 
     public init() {}
 

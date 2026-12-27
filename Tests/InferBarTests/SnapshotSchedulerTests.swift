@@ -9,20 +9,28 @@ private final class FakeCollector: Collector {
     let calls = Box(0)
     private let clock: Box<Date>
     private let gate: DispatchSemaphore?
+    private let takes: TimeInterval
     private var lastSample: Date?
 
-    init(_ name: String, interval: TimeInterval = 1, clock: Box<Date>, gate: DispatchSemaphore? = nil) {
+    init(
+        _ name: String, interval: TimeInterval = 1, clock: Box<Date>,
+        gate: DispatchSemaphore? = nil, takes: TimeInterval = 0
+    ) {
         self.name = name
         self.interval = interval
         self.clock = clock
         self.gate = gate
+        self.takes = takes
     }
 
     func sample() -> Metrics? {
         calls.mutate { $0 += 1 }
         gate?.wait()
         let now = clock.value
-        defer { lastSample = now }
+        defer {
+            lastSample = now
+            clock.value = now.addingTimeInterval(takes)
+        }
         return ["window": .num(lastSample.map { now.timeIntervalSince($0) } ?? -1)]
     }
 }
@@ -56,6 +64,41 @@ private final class FakeCollector: Collector {
         }
         #expect(quick.calls.value == 10)
         #expect(slow.calls.value == 2)
+    }
+
+    @Test func aLateTimerTickDoesNotMakeTheNextOneSkip() {
+        let clock = Box(Date(timeIntervalSince1970: 0))
+        let quick = FakeCollector("quick", interval: 1, clock: clock)
+        let scheduler = makeScheduler(fast: [quick], clock: clock)
+        defer { scheduler.stop() }
+
+        // The timer may fire up to its 100 ms leeway late.
+        for second in [0, 1.08, 2, 3] {
+            scheduler.runTick(at: Date(timeIntervalSince1970: second))
+        }
+        #expect(quick.calls.value == 4)
+    }
+
+    @Test func aSlowSampleDoesNotStretchAnAsyncCollectorsInterval() {
+        let clock = Box(Date(timeIntervalSince1970: 0))
+        let http = FakeCollector("http", interval: 1, clock: clock, takes: 0.3)
+        let scheduler = makeScheduler(fast: [], async: [http], clock: clock)
+        defer { scheduler.stop() }
+        let delivered = Box(0)
+        scheduler.onSnapshot = { _ in delivered.mutate { $0 += 1 } }
+
+        for second in 0..<3 {
+            clock.value = Date(timeIntervalSince1970: Double(second))
+            scheduler.runTick(at: clock.value)
+            _ = waitUntil(timeout: 2) { delivered.value == second + 1 }
+        }
+        #expect(http.calls.value == 3)
+    }
+
+    @Test func theLLMBackendsAreReadEverySecondWhileOpen() {
+        // Live tok/s needs two /slots samples during one reply.
+        #expect(LlamaCppCollector().interval <= 1)
+        #expect(LMStudioCollector().interval <= 1)
     }
 
     @Test func aBlockedHTTPCollectorNeverStallsOrOverlaps() {

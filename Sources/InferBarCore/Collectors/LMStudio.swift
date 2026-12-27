@@ -13,7 +13,7 @@ import Foundation
 
 public final class LMStudioCollector: Collector {
     public let name = "lmstudio"
-    public let interval: TimeInterval = 5.0
+    public let interval: TimeInterval = 1.0
 
     public init() {}
 
