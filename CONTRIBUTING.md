@@ -15,6 +15,12 @@ swift build
 swift build -c release
 ```
 
+Run the tests (Swift Testing; needs Swift 6 from Xcode 16+ or the Command Line Tools):
+
+```sh
+./scripts/test.sh   # `swift test`, plus the macro plugin path on a Command Line Tools setup
+```
+
 Run the menu-bar app or CLI snapshot:
 
 ```sh
@@ -46,5 +52,5 @@ SMC key layouts vary slightly across Apple Silicon generations. If a temperature
 ## Pull Requests
 
 1. Keep changes minimal and scoped to the issue or feature.
-2. Verify `swift build -c release` succeeds on macOS.
+2. Verify `swift build -c release` and `./scripts/test.sh` succeed on macOS.
 3. If you touch `xbar-plugins/system-status.1m.sh`, verify it with `bash -n xbar-plugins/system-status.1m.sh`.

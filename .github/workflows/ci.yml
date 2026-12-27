@@ -15,5 +15,8 @@ jobs:
       - name: Build release binary
         run: swift build -c release
 
+      - name: Run tests
+        run: ./scripts/test.sh
+
       - name: Syntax-check xbar plugin
         run: bash -n xbar-plugins/system-status.1m.sh

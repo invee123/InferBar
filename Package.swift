@@ -22,6 +22,11 @@ let package = Package(
             name: "InferBar",
             dependencies: ["InferBarCore"],
             path: "Sources/InferBar"
+        ),
+        .testTarget(
+            name: "InferBarTests",
+            dependencies: ["InferBarCore"],
+            path: "Tests/InferBarTests"
         )
     ]
 )
