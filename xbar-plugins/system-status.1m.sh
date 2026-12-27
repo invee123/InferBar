@@ -11,7 +11,8 @@
 #   1) $INFERBAR_BIN if set and valid
 #   2) Walk upward from script location looking for .build/{debug,release}/InferBar
 #      (works whether symlinked from repo or copied to xbar/plugins dir)
-#   3) Common install locations (/Applications/InferBar.app, ~/Projects/InferBar)
+#   3) Common install locations (/Applications/InferBar.app,
+#      ~/Projects/Apps/SystemMonitor, ~/Projects/InferBar)
 
 set -u
 if [ -z "${INFERBAR_BIN:-}" ] || [ ! -f "${INFERBAR_BIN:-/nonexistent}" ]; then
@@ -37,6 +38,8 @@ fi
 if [ -z "${INFERBAR_BIN:-}" ] || [ ! -f "${INFERBAR_BIN:-/nonexistent}" ]; then
   for CANDIDATE in \
     /Applications/InferBar.app/Contents/MacOS/InferBar \
+    ~/Projects/Apps/SystemMonitor/.build/release/InferBar \
+    ~/Projects/Apps/SystemMonitor/.build/debug/InferBar \
     ~/Projects/InferBar/.build/release/InferBar \
     ~/Projects/InferBar/.build/debug/InferBar; do
     if [ -f "$CANDIDATE" ]; then
@@ -61,6 +64,16 @@ def human_bytes(n):
 
 def human_rate(n):
     return human_bytes(n) + "/s"
+
+
+def token_rates(server):
+    read = server.get("prompt_tokens_per_sec")
+    write = server.get("tokens_per_sec")
+    if read is None and write is None:
+        return None
+    r_txt = f"{read:.0f}" if read is not None else "N/A"
+    w_txt = f"{write:.1f}" if write is not None else "N/A"
+    return f"Read {r_txt} · Write {w_txt} tok/s"
 
 
 BIN = os.environ.get("INFERBAR_BIN", "")
@@ -237,12 +250,8 @@ if lcpp:
     name = lcpp.get("display_name") or (loaded[0] if loaded else (loading[0] if loading else "none"))
     state_str = "running" if lcpp.get("inference_active") else ("loading" if loading and not loaded else ("loaded" if loaded else "idle"))
     L.append(f"{name} ({state_str})")
-    read_tps = lcpp.get("prompt_tokens_per_sec")
-    write_tps = lcpp.get("tokens_per_sec")
-    if read_tps is not None or write_tps is not None:
-        r_txt = f"{read_tps:.0f}" if read_tps is not None else "N/A"
-        w_txt = f"{write_tps:.1f}" if write_tps is not None else "N/A"
-        L.append(f"Read {r_txt} · Write {w_txt} tok/s")
+    if token_rates(lcpp):
+        L.append(token_rates(lcpp))
 
 lm = snap.get("lmstudio") or {}
 if lm or not lcpp:
@@ -251,6 +260,8 @@ if lm or not lcpp:
     if lm:
         loaded = ", ".join(lm.get("loaded_model_ids", [])) or "none"
         L.append(f"{lm.get('model_count', 0)} models · loaded: {loaded}")
+        if token_rates(lm):
+            L.append(token_rates(lm))
     else:
         L.append("unreachable (server down?)")
 
