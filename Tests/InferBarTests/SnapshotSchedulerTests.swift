@@ -152,6 +152,34 @@ private final class FakeCollector: Collector {
         #expect(window(delivered.value[1], "fast") == 0)
     }
 
+    @Test func refreshingWhileClosedDoesNotReportRatesOverThePause() {
+        let clock = Box(Date(timeIntervalSince1970: 0))
+        let fast = FakeCollector("fast", clock: clock)
+        let scheduler = makeScheduler(fast: [fast], clock: clock)
+        defer { scheduler.stop() }
+        let delivered = Box<[[String: Value]]>([])
+        scheduler.onSnapshot = { snapshot in delivered.mutate { $0.append(snapshot) } }
+
+        scheduler.primeAndStartIdle()
+        #expect(waitUntil { delivered.value.count == 1 })
+
+        clock.value = Date(timeIntervalSince1970: 600)
+        scheduler.refreshNow()
+        #expect(waitUntil { delivered.value.count == 2 })
+        #expect(window(delivered.value[1], "fast") == 0)
+    }
+
+    @Test func aClockSteppingBackDoesNotFreezePolling() {
+        let clock = Box(Date(timeIntervalSince1970: 1000))
+        let quick = FakeCollector("quick", clock: clock)
+        let scheduler = makeScheduler(fast: [quick], clock: clock)
+        defer { scheduler.stop() }
+
+        scheduler.runTick(at: Date(timeIntervalSince1970: 1000))
+        scheduler.runTick(at: Date(timeIntervalSince1970: 10))
+        #expect(quick.calls.value == 2)
+    }
+
     @Test func reopeningRightAwaySamplesOnce() {
         let clock = Box(Date(timeIntervalSince1970: 0))
         let fast = FakeCollector("fast", clock: clock)

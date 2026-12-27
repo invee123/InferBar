@@ -132,15 +132,17 @@ final class SnapshotScheduler {
     private func resume() {
         guard isPollingActive else { return }
         let date = now()
-        lock.lock()
-        let lastFastSample = fastCollectors.compactMap { lastSampledAt[$0.name] }.max()
-        lock.unlock()
-
-        if let lastFastSample, date.timeIntervalSince(lastFastSample) > staleAfter {
+        if fastBaselinesAreStale(at: date) {
             primeFastCollectors(thenDispatchAsync: false)
         } else {
             runTick(at: date, force: false)
         }
+    }
+
+    private func fastBaselinesAreStale(at date: Date) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let last = fastCollectors.compactMap({ lastSampledAt[$0.name] }).max() else { return false }
+        return date.timeIntervalSince(last) > staleAfter
     }
 
     /// Activates or pauses periodic polling (tied to popover visibility).
@@ -189,7 +191,12 @@ final class SnapshotScheduler {
         guard !checkStopped() else { return }
         fastQueue.async { [weak self] in
             guard let self, !self.checkStopped() else { return }
-            self.runTick(at: self.now(), force: true)
+            let date = self.now()
+            if self.fastBaselinesAreStale(at: date) {
+                self.primeFastCollectors(thenDispatchAsync: true)
+            } else {
+                self.runTick(at: date, force: true)
+            }
         }
     }
 
@@ -310,7 +317,9 @@ final class SnapshotScheduler {
         if force { return true }
         guard let last = lastSampledAt[collector.name] else { return true }
         let tol = min(intervalTolerance, collector.interval * 0.25)
-        return date.timeIntervalSince(last) >= max(0, collector.interval - tol)
+        let elapsed = date.timeIntervalSince(last)
+        // A negative value means the wall clock was set back; don't wait it out.
+        return elapsed < 0 || elapsed >= collector.interval - tol
     }
 
     private func buildSnapshotLocked(at date: Date) -> [String: Value] {
