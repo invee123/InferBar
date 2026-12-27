@@ -29,6 +29,14 @@ final class LMStudioStreamMonitor {
         }
     }
 
+    static let streamArguments = [
+        "log", "stream",
+        "--source", "model",
+        "--filter", "input,output",
+        "--stats",
+        "--json"
+    ]
+
     // MARK: - Public API
 
     /// Idempotent start — safe to call from app launch and from first collector poll.
@@ -41,13 +49,28 @@ final class LMStudioStreamMonitor {
         spawnProcessLocked()
     }
 
+    /// Cleanly terminates the `lms log stream` subprocess, cancels reconnect timers,
+    /// clears the PID file, and flushes idle state to cache.
+    func stop() {
+        lock.lock(); defer { lock.unlock() }
+        isRunning = false
+        reconnectTimer?.cancel()
+        reconnectTimer = nil
+        killExistingProcessLocked()
+        state.inferenceActive = false
+        state.inFlight = 0
+        if state.lastRequestAt != nil {
+            writeCacheLocked()
+        }
+    }
+
     /// Seed in-memory rates from disk so the popover isn't blank after relaunch.
-    private func hydrateFromCacheLocked() {
-        let url = Self.cacheFile
+    private func hydrateFromCacheLocked(now: Date = Date()) {
+        let url = cacheFileURL
         guard let data = try? Data(contentsOf: url),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let ts = obj["last_request_at"] as? String, let date = Self.parseISO8601(ts) {
-            if Date().timeIntervalSince(date) > rateDisplayTTL { return }
+            if now.timeIntervalSince(date) > rateDisplayTTL { return }
             state.lastRequestAt = date
             state.lastOutput = date
         }
@@ -70,20 +93,19 @@ final class LMStudioStreamMonitor {
     /// - `statsTTL` (default 120s): window where `inference_active` can stay true when idle.
     /// - `rateDisplayTTL` (default 30m): how long last read/out rates stay visible after idle.
     /// - GUI falls back to the on-disk cache when in-memory state is empty (e.g. just relaunched).
-    func snapshotPerf() -> Metrics? {
+    func snapshotPerf(now: Date = Date()) -> Metrics? {
         lock.lock()
-        let live = buildLiveSnapshotLocked(now: Date())
+        let live = buildLiveSnapshotLocked(now: now)
         lock.unlock()
 
         if let live { return live }
 
         // Memory empty/expired — still show last rates from cache after relaunch.
-        return Self.readCache(ttl: rateDisplayTTL)
+        return Self.readCache(from: cacheFileURL, ttl: rateDisplayTTL, now: now)
     }
 
     /// Caller must hold `lock` for the in-memory branch.
     private func buildLiveSnapshotLocked(now: Date) -> Metrics? {
-        guard isRunning else { return nil }
         guard let lastRequestAt = state.lastRequestAt else { return nil }
         let age = now.timeIntervalSince(lastRequestAt)
 
@@ -120,7 +142,7 @@ final class LMStudioStreamMonitor {
 
     // MARK: - Cache path
 
-    private static var cacheDir: URL {
+    private static var defaultCacheDir: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("InferBar")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -128,16 +150,20 @@ final class LMStudioStreamMonitor {
     }
 
     private static var cacheFile: URL {
-        cacheDir.appendingPathComponent("lmstudio_stats.json")
+        defaultCacheDir.appendingPathComponent("lmstudio_stats.json")
     }
 
-    private static func iso8601(from date: Date) -> String {
+    private var cacheFileURL: URL {
+        cacheDirectory.appendingPathComponent("lmstudio_stats.json")
+    }
+
+    static func iso8601(from date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter.string(from: date)
     }
 
-    private static func parseISO8601(_ string: String) -> Date? {
+    static func parseISO8601(_ string: String) -> Date? {
         let withFrac = ISO8601DateFormatter()
         withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = withFrac.date(from: string) { return d }
@@ -147,14 +173,18 @@ final class LMStudioStreamMonitor {
     }
 
     /// Read the atomic cache file if it exists and is within TTL. Used by CLI one-shot.
-    static func readCache(ttl: TimeInterval = 120) -> Metrics? {
-        let url = cacheFile
-        guard let data = try? Data(contentsOf: url),
+    static func readCache(
+        from url: URL? = nil,
+        ttl: TimeInterval = 120,
+        now: Date = Date()
+    ) -> Metrics? {
+        let targetURL = url ?? cacheFile
+        guard let data = try? Data(contentsOf: targetURL),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
 
         if let ts = obj["last_request_at"] as? String,
            let date = parseISO8601(ts),
-           Date().timeIntervalSince(date) > ttl {
+           now.timeIntervalSince(date) > ttl {
             return nil
         }
 
@@ -180,7 +210,8 @@ final class LMStudioStreamMonitor {
 
     private func writeCacheLocked() {
         guard let data = try? JSONSerialization.data(withJSONObject: state.toDictionary(), options: []) else { return }
-        let url = Self.cacheFile
+        try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        let url = cacheFileURL
         let tmpURL = URL(fileURLWithPath: url.path + ".tmp", isDirectory: false)
         _ = try? data.write(to: tmpURL)
         _ = try? FileManager.default.replaceItemAt(url, withItemAt: tmpURL)
@@ -191,15 +222,27 @@ final class LMStudioStreamMonitor {
     private let statsTTL: TimeInterval
     private let rateDisplayTTL: TimeInterval
     private let staleInflightTimeout: TimeInterval
+    private let cacheDirectory: URL
+    private let pidTracker: PIDFileTracker
 
     init(
-        statsTTL: TimeInterval = 120,
-        rateDisplayTTL: TimeInterval = 1800,
-        staleInflightTimeout: TimeInterval = 180
+        statsTTL: TimeInterval? = nil,
+        rateDisplayTTL: TimeInterval? = nil,
+        staleInflightTimeout: TimeInterval? = nil,
+        cacheDirectory: URL? = nil,
+        pidTracker: PIDFileTracker? = nil
     ) {
-        self.statsTTL = Double(ProcessInfo.processInfo.environment["LMSTUDIO_STATS_TTL_SEC"] ?? "\(statsTTL)") ?? statsTTL
-        self.rateDisplayTTL = Double(ProcessInfo.processInfo.environment["LMSTUDIO_RATE_DISPLAY_TTL_SEC"] ?? "\(rateDisplayTTL)") ?? rateDisplayTTL
-        self.staleInflightTimeout = Double(ProcessInfo.processInfo.environment["LMSTUDIO_INFLIGHT_TIMEOUT_SEC"] ?? "\(staleInflightTimeout)") ?? staleInflightTimeout
+        let env = ProcessInfo.processInfo.environment
+        self.statsTTL = statsTTL ?? Double(env["LMSTUDIO_STATS_TTL_SEC"] ?? "120") ?? 120
+        self.rateDisplayTTL = rateDisplayTTL ?? Double(env["LMSTUDIO_RATE_DISPLAY_TTL_SEC"] ?? "1800") ?? 1800
+        self.staleInflightTimeout = staleInflightTimeout ?? Double(env["LMSTUDIO_INFLIGHT_TIMEOUT_SEC"] ?? "180") ?? 180
+        let dir = cacheDirectory ?? Self.defaultCacheDir
+        self.cacheDirectory = dir
+        self.pidTracker = pidTracker ?? PIDFileTracker(
+            pidFileURL: dir.appendingPathComponent("lms_stream.pid"),
+            expectedExecutableName: "lms",
+            expectedArguments: Self.streamArguments
+        )
     }
 
     // MARK: - State
@@ -290,23 +333,18 @@ final class LMStudioStreamMonitor {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: lmsPath)
-        process.arguments = [
-            "log", "stream",
-            "--source", "model",
-            "--filter", "input,output",
-            "--stats",
-            "--json"
-        ]
+        process.arguments = Self.streamArguments
 
         let pipe = Pipe()
         process.standardOutput = pipe
 
         process.terminationHandler = { [weak self] proc in
-            self?.handleProcessExit(status: proc.terminationStatus)
+            self?.handleProcessExit(proc: proc, status: proc.terminationStatus)
         }
 
         do {
             try process.run()
+            pidTracker.record(pid: process.processIdentifier)
             Self.debugLog("spawned lms pid=\(process.processIdentifier)")
         } catch {
             Self.debugLog("ERROR spawning process: \(error)")
@@ -339,28 +377,38 @@ final class LMStudioStreamMonitor {
     private func killExistingProcessLocked() {
         pipeReader?.stop()
         pipeReader = nil
-        if let process, process.isRunning {
+        if let process {
+            let pid = process.processIdentifier
             process.terminationHandler = nil
-            process.terminate()
+            if process.isRunning {
+                process.terminate()
+            }
+            if pid > 1 {
+                pidTracker.clear(expectedPID: pid)
+            }
         }
         self.process = nil
         self.pipe = nil
     }
 
-    /// Previous InferBar launches often left `lms log stream` orphans behind.
+    /// Reaps an orphaned `lms log stream` left by a previously crashed InferBar
+    /// using PID-file tracking (verified by UID, start time, executable, and argv)
+    /// so unrelated user terminals are never signaled.
     private func reapOrphanedLmsStreams() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        task.arguments = ["-f", "lms log stream --source model --filter input,output --stats --json"]
-        task.standardOutput = FileHandle.nullDevice
-        task.standardError = FileHandle.nullDevice
-        try? task.run()
-        task.waitUntilExit()
+        if pidTracker.reapOrphanIfMatching() {
+            Self.debugLog("reaped verified orphaned lms stream process via PID file")
+        }
     }
 
-    private func handleProcessExit(status: Int32) {
+    private func handleProcessExit(proc: Process, status: Int32) {
         lock.lock()
         defer { lock.unlock() }
+
+        let exitedPID = proc.processIdentifier
+        if exitedPID > 1 {
+            pidTracker.clear(expectedPID: exitedPID)
+        }
+        guard proc === self.process else { return }
 
         Self.debugLog("lms exited status=\(status)")
         pipeReader?.stop()
@@ -404,7 +452,7 @@ final class LMStudioStreamMonitor {
 
     // MARK: - NDJSON parsing & event handling
 
-    private func handleLine(_ line: String) {
+    func handleLine(_ line: String, now: Date = Date()) {
         guard let json = Self.parseEventJSON(line),
               let inner = json["data"] as? [String: Any] else {
             Self.debugLog("skip unparseable line (\(line.count) chars)")
@@ -413,7 +461,6 @@ final class LMStudioStreamMonitor {
 
         let eventType = inner["type"] as? String ?? ""
         let modelID = inner["modelIdentifier"] as? String
-        let now = Date()
 
         switch eventType {
         case "llm.prediction.input":
@@ -428,7 +475,7 @@ final class LMStudioStreamMonitor {
     /// Hermes/agent prompts often embed raw control chars or broken escapes in
     /// `input`/`output`, so full JSONSerialization fails. We only need type,
     /// model id, and stats — strip heavy string fields, then parse.
-    private static func parseEventJSON(_ line: String) -> [String: Any]? {
+    static func parseEventJSON(_ line: String) -> [String: Any]? {
         if let data = line.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             return json
@@ -449,7 +496,7 @@ final class LMStudioStreamMonitor {
     }
 
     /// Blank `input` / `output` / `modelPath` string values (quote-aware).
-    private static func stripHeavyJSONStrings(_ line: String) -> String {
+    static func stripHeavyJSONStrings(_ line: String) -> String {
         var result = line
         for key in ["input", "output", "modelPath"] {
             result = blankJSONStringField(result, key: key)
@@ -457,42 +504,51 @@ final class LMStudioStreamMonitor {
         return result
     }
 
-    private static func blankJSONStringField(_ json: String, key: String) -> String {
+    static func blankJSONStringField(_ json: String, key: String) -> String {
         let needle = "\"\(key)\""
-        guard let keyRange = json.range(of: needle) else { return json }
-        var i = keyRange.upperBound
-        while i < json.endIndex, json[i].isWhitespace { i = json.index(after: i) }
-        guard i < json.endIndex, json[i] == ":" else { return json }
-        i = json.index(after: i)
-        while i < json.endIndex, json[i].isWhitespace { i = json.index(after: i) }
-        guard i < json.endIndex, json[i] == "\"" else { return json }
-
-        let valueStart = i
-        i = json.index(after: i)
-        var escape = false
-        while i < json.endIndex {
-            let c = json[i]
-            if escape {
-                escape = false
-                i = json.index(after: i)
+        var searchStart = json.startIndex
+        while let keyRange = json.range(of: needle, range: searchStart..<json.endIndex) {
+            var i = keyRange.upperBound
+            while i < json.endIndex, json[i].isWhitespace { i = json.index(after: i) }
+            guard i < json.endIndex, json[i] == ":" else {
+                searchStart = keyRange.upperBound
                 continue
-            }
-            if c == "\\" {
-                escape = true
-                i = json.index(after: i)
-                continue
-            }
-            if c == "\"" {
-                let valueEnd = json.index(after: i)
-                return String(json[..<valueStart]) + "\"\"" + String(json[valueEnd...])
             }
             i = json.index(after: i)
+            while i < json.endIndex, json[i].isWhitespace { i = json.index(after: i) }
+            guard i < json.endIndex, json[i] == "\"" else {
+                searchStart = keyRange.upperBound
+                continue
+            }
+
+            let valueStart = i
+            i = json.index(after: i)
+            var escape = false
+            while i < json.endIndex {
+                let c = json[i]
+                if escape {
+                    escape = false
+                    i = json.index(after: i)
+                    continue
+                }
+                if c == "\\" {
+                    escape = true
+                    i = json.index(after: i)
+                    continue
+                }
+                if c == "\"" {
+                    let valueEnd = json.index(after: i)
+                    return String(json[..<valueStart]) + "\"\"" + String(json[valueEnd...])
+                }
+                i = json.index(after: i)
+            }
+            return json
         }
         return json
     }
 
     /// Last-resort field scrape on a stripped line (no huge string payloads).
-    private static func parseEventSkeleton(_ line: String) -> [String: Any]? {
+    static func parseEventSkeleton(_ line: String) -> [String: Any]? {
         func capture(_ pattern: String) -> String? {
             guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
             let range = NSRange(line.startIndex..., in: line)
@@ -534,12 +590,12 @@ final class LMStudioStreamMonitor {
 
     /// Fired while a huge `llm.prediction.input` line is still buffering.
     /// Sets Running immediately without bumping in-flight (full input does that).
-    private func handlePartialInput() {
+    func handlePartialInput(now: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
         reconnectCount = 0
         let already = state.inferenceActive
         state.inferenceActive = true
-        state.lastRequestAt = Date()
+        state.lastRequestAt = now
         // Clear stale rates so the UI doesn't look frozen on the previous turn.
         if !already {
             clearRatesLocked()
@@ -770,10 +826,13 @@ final class PipeLineReader {
             if b == 0x7B { // {
                 depth += 1
                 started = true
-            } else if b == 0x7D { // }
+            } else if b == 0x7D, started { // }
                 depth -= 1
-                if started, depth == 0 {
+                if depth == 0 {
                     var consumed = i + 1
+                    if consumed < buffer.count, buffer[consumed] == 0x0D {
+                        consumed += 1
+                    }
                     if consumed < buffer.count, buffer[consumed] == 0x0A {
                         consumed += 1
                     }

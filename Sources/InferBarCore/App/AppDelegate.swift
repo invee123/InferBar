@@ -24,6 +24,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItemManager = StatusItemManager()
     }
 
+    public func applicationWillTerminate(_ notification: Notification) {
+        statusItemManager?.stop()
+        LMStudioStreamMonitor.shared.stop()
+        LlamaCppStreamMonitor.shared.stop()
+    }
+
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }

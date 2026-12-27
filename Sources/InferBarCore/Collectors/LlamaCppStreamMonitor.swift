@@ -28,16 +28,31 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
         return base
     }
 
+    /// Fetches the activity endpoint; injectable so tests never touch the network.
+    typealias ActivityLoader = (URLRequest, @escaping (Data?, URLResponse?) -> Void) -> Void
+
     private let rateDisplayTTL: TimeInterval
     private let staleInflightTimeout: TimeInterval
+    private let cacheDirectory: URL
+    private let loadActivity: ActivityLoader
 
-    override init() {
-        self.rateDisplayTTL = Double(
-            ProcessInfo.processInfo.environment["LLAMACPP_RATE_DISPLAY_TTL_SEC"] ?? "1800"
-        ) ?? 1800
-        self.staleInflightTimeout = Double(
-            ProcessInfo.processInfo.environment["LLAMACPP_INFLIGHT_TIMEOUT_SEC"] ?? "180"
-        ) ?? 180
+    init(
+        rateDisplayTTL: TimeInterval? = nil,
+        staleInflightTimeout: TimeInterval? = nil,
+        cacheDirectory: URL? = nil,
+        activityLoader: ActivityLoader? = nil
+    ) {
+        let env = ProcessInfo.processInfo.environment
+        self.rateDisplayTTL = rateDisplayTTL
+            ?? Double(env["LLAMACPP_RATE_DISPLAY_TTL_SEC"] ?? "1800") ?? 1800
+        self.staleInflightTimeout = staleInflightTimeout
+            ?? Double(env["LLAMACPP_INFLIGHT_TIMEOUT_SEC"] ?? "180") ?? 180
+        self.cacheDirectory = cacheDirectory ?? Self.defaultCacheDir
+        self.loadActivity = activityLoader ?? { request, completion in
+            URLSession.shared.dataTask(with: request) { data, response, _ in
+                completion(data, response)
+            }.resume()
+        }
         super.init()
     }
 
@@ -124,6 +139,22 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
         connectLocked()
     }
 
+    /// Closes the SSE stream, cancels reconnect timers, and flushes idle state to cache.
+    func stop() {
+        lock.lock(); defer { lock.unlock() }
+        isRunning = false
+        reconnectTimer?.cancel()
+        reconnectTimer = nil
+        disconnectLocked()
+        inFlightRequests.removeAll()
+        slotProgress = nil
+        state.inFlight = 0
+        state.inferenceActive = false
+        if state.lastRequestAt != nil {
+            writeCacheLocked()
+        }
+    }
+
     func displayName(for modelID: String) -> String? {
         lock.lock(); defer { lock.unlock() }
         let name = modelNames[modelID]
@@ -132,14 +163,16 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
 
     /// Returns a snapshot of perf metrics, omitting stale rates if a different model
     /// is currently loaded and no inference is active.
-    func snapshotPerf(loadedModels externalLoaded: [String] = []) -> Metrics? {
+    func snapshotPerf(loadedModels externalLoaded: [String] = [], now: Date = Date()) -> Metrics? {
         lock.lock()
         let effectiveLoaded = externalLoaded.isEmpty ? self.loadedModels : externalLoaded
-        let live = buildLiveSnapshotLocked(now: Date(), loadedModels: effectiveLoaded)
+        let live = buildLiveSnapshotLocked(now: now, loadedModels: effectiveLoaded)
         lock.unlock()
 
         if let live { return live }
-        return Self.readCache(ttl: rateDisplayTTL, loadedModels: effectiveLoaded)
+        return Self.readCache(
+            from: cacheFileURL, ttl: rateDisplayTTL, loadedModels: effectiveLoaded, now: now
+        )
     }
 
     /// Polls upstream `llama-server /slots` (throttled to >= 0.45s) to measure live
@@ -180,7 +213,11 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
             return
         }
 
-        let sampleTime = Date()
+        applySlots(slots, modelID: modelID, now: Date())
+    }
+
+    /// Turns two successive `/slots` payloads for the same task into live tok/s.
+    func applySlots(_ slots: [[String: Any]], modelID: String, now sampleTime: Date) {
         let activeSlot = slots.first { ($0["is_processing"] as? Bool) == true }
 
         lock.lock()
@@ -270,7 +307,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
 
     // MARK: - Cache path & serialization
 
-    private static var cacheDir: URL {
+    private static var defaultCacheDir: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("InferBar")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -278,7 +315,11 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
     }
 
     private static var cacheFile: URL {
-        cacheDir.appendingPathComponent("llamacpp_stats.json")
+        defaultCacheDir.appendingPathComponent("llamacpp_stats.json")
+    }
+
+    private var cacheFileURL: URL {
+        cacheDirectory.appendingPathComponent("llamacpp_stats.json")
     }
 
     private static func iso8601(from date: Date) -> String {
@@ -297,7 +338,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
     }
 
     private func hydrateFromCacheLocked() {
-        guard let data = try? Data(contentsOf: Self.cacheFile),
+        guard let data = try? Data(contentsOf: cacheFileURL),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let ts = obj["last_request_at"] as? String, let date = Self.parseISO8601(ts) {
             if Date().timeIntervalSince(date) > rateDisplayTTL { return }
@@ -314,13 +355,18 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
         state.inFlight = 0
     }
 
-    static func readCache(ttl: TimeInterval = 1800, loadedModels: [String] = []) -> Metrics? {
-        guard let data = try? Data(contentsOf: cacheFile),
+    static func readCache(
+        from url: URL? = nil,
+        ttl: TimeInterval = 1800,
+        loadedModels: [String] = [],
+        now: Date = Date()
+    ) -> Metrics? {
+        guard let data = try? Data(contentsOf: url ?? cacheFile),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
 
         if let ts = obj["last_request_at"] as? String,
            let date = parseISO8601(ts),
-           Date().timeIntervalSince(date) > ttl {
+           now.timeIntervalSince(date) > ttl {
             return nil
         }
 
@@ -355,7 +401,8 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
 
     private func writeCacheLocked() {
         guard let data = try? JSONSerialization.data(withJSONObject: state.toDictionary(), options: []) else { return }
-        let url = Self.cacheFile
+        try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        let url = cacheFileURL
         let tmpURL = URL(fileURLWithPath: url.path + ".tmp", isDirectory: false)
         _ = try? data.write(to: tmpURL)
         _ = try? FileManager.default.replaceItemAt(url, withItemAt: tmpURL)
@@ -504,15 +551,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
             return
         }
         sseBuffer.append(data)
-        var lines: [String] = []
-        while let nlIndex = sseBuffer.firstIndex(of: 0x0A) {
-            let lineData = sseBuffer.subdata(in: 0..<nlIndex)
-            sseBuffer.removeSubrange(0...nlIndex)
-            if var line = String(data: lineData, encoding: .utf8) {
-                if line.hasSuffix("\r") { line.removeLast() }
-                lines.append(line)
-            }
-        }
+        let lines = Self.drainLines(from: &sseBuffer)
         lock.unlock()
 
         for line in lines {
@@ -542,7 +581,21 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
 
     // MARK: - SSE Event Handling
 
-    private func handleSSELine(_ line: String) {
+    /// Removes and returns every complete line; a partial tail stays buffered.
+    static func drainLines(from buffer: inout Data) -> [String] {
+        var lines: [String] = []
+        while let nlIndex = buffer.firstIndex(of: 0x0A) {
+            let lineData = buffer.subdata(in: buffer.startIndex..<nlIndex)
+            buffer.removeSubrange(buffer.startIndex...nlIndex)
+            if var line = String(data: lineData, encoding: .utf8) {
+                if line.hasSuffix("\r") { line.removeLast() }
+                lines.append(line)
+            }
+        }
+        return lines
+    }
+
+    func handleSSELine(_ line: String) {
         guard line.hasPrefix("data:") else { return }
         var payload = String(line.dropFirst(5))
         if payload.hasPrefix(" ") { payload.removeFirst() }
@@ -700,7 +753,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
         var req = URLRequest(url: url)
         req.timeoutInterval = 2.0
 
-        URLSession.shared.dataTask(with: req) { [weak self] data, response, _ in
+        loadActivity(req) { [weak self] data, response in
             guard let self else { return }
             if let http = response as? HTTPURLResponse, http.statusCode == 200,
                let data,
@@ -738,7 +791,7 @@ final class LlamaCppStreamMonitor: NSObject, URLSessionDataDelegate {
             if rerun {
                 self.fetchLatestActivityAsync()
             }
-        }.resume()
+        }
     }
 
     /// Synchronous activity lookup used by CLI one-shot `snapshot --json` when no stream is running.
