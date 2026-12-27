@@ -9,7 +9,9 @@ import Foundation
 ///   system metrics never stall behind network timeouts.
 /// - Deduplicates in-flight calls per async collector.
 /// - Pauses periodic polling while inactive (popover closed) for zero idle
-///   polling overhead, and resumes immediately when activated.
+///   polling overhead, and resumes immediately when activated. After a long
+///   pause the delta collectors are re-primed first, so rates never average
+///   over the time the popover was closed.
 final class SnapshotScheduler {
 
     private let fastCollectors: [Collector]
@@ -21,6 +23,7 @@ final class SnapshotScheduler {
     private let tickInterval: TimeInterval
     private let intervalTolerance: TimeInterval
     private let primeDelay: TimeInterval
+    private let staleAfter: TimeInterval
 
     private let lock = NSLock()
     private var isActive = false
@@ -40,6 +43,7 @@ final class SnapshotScheduler {
         tickInterval: TimeInterval = 1.0,
         intervalTolerance: TimeInterval = 0.05,
         primeDelay: TimeInterval = 0.5,
+        staleAfter: TimeInterval = 5,
         now: @escaping () -> Date = Date.init,
         deliveryQueue: DispatchQueue? = .main
     ) {
@@ -48,6 +52,7 @@ final class SnapshotScheduler {
         self.tickInterval = max(0.05, tickInterval)
         self.intervalTolerance = max(0, intervalTolerance)
         self.primeDelay = max(0, primeDelay)
+        self.staleAfter = max(0, staleAfter)
         self.now = now
         self.deliveryQueue = deliveryQueue
         self.fastQueue = DispatchQueue(label: "com.inferbar.sampler.fast", qos: .userInitiated)
@@ -95,27 +100,46 @@ final class SnapshotScheduler {
             guard let self else { return }
             guard !self.checkStopped() else { return }
 
-            // Pass 1 primes delta counters (CPU/Memory/Disk/Network/Processes) and enumerates SMC keys.
-            for collector in self.fastCollectors {
-                _ = collector.sample()
-            }
-
             // Kick off slow HTTP LLM collectors in parallel right away (once, not twice).
-            self.dispatchDueAsyncCollectors(at: self.now(), force: true)
+            self.primeFastCollectors(thenDispatchAsync: true)
+        }
+    }
 
-            let finishPrime = { [weak self] in
-                guard let self, !self.checkStopped() else { return }
-                self.lock.lock()
-                self.primed = true
-                self.lock.unlock()
-                self.runDueFastCollectors(at: self.now(), force: true)
-            }
+    /// Samples the fast collectors once to set their delta baselines (and, on
+    /// first launch, enumerate SMC keys), then delivers a real sample after
+    /// `primeDelay`. Must run on `fastQueue`.
+    private func primeFastCollectors(thenDispatchAsync force: Bool) {
+        for collector in fastCollectors {
+            _ = collector.sample()
+        }
+        dispatchDueAsyncCollectors(at: now(), force: force)
 
-            if self.primeDelay > 0 {
-                self.fastQueue.asyncAfter(deadline: .now() + self.primeDelay, execute: finishPrime)
-            } else {
-                finishPrime()
-            }
+        let finishPrime = { [weak self] in
+            guard let self, !self.checkStopped() else { return }
+            self.lock.lock()
+            self.primed = true
+            self.lock.unlock()
+            self.runDueFastCollectors(at: self.now(), force: true)
+        }
+
+        if primeDelay > 0 {
+            fastQueue.asyncAfter(deadline: .now() + primeDelay, execute: finishPrime)
+        } else {
+            finishPrime()
+        }
+    }
+
+    private func resume() {
+        guard isPollingActive else { return }
+        let date = now()
+        lock.lock()
+        let lastFastSample = fastCollectors.compactMap { lastSampledAt[$0.name] }.max()
+        lock.unlock()
+
+        if let lastFastSample, date.timeIntervalSince(lastFastSample) > staleAfter {
+            primeFastCollectors(thenDispatchAsync: false)
+        } else {
+            runTick(at: date, force: false)
         }
     }
 
@@ -156,10 +180,7 @@ final class SnapshotScheduler {
         if shouldPrime {
             primeAndStartIdle()
         } else if shouldTriggerImmediateTick {
-            fastQueue.async { [weak self] in
-                guard let self, self.isPollingActive else { return }
-                self.runTick(at: self.now(), force: false)
-            }
+            fastQueue.async { [weak self] in self?.resume() }
         }
     }
 
