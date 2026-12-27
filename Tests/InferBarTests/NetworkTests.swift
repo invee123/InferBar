@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import InferBarCore
@@ -71,11 +72,31 @@ private func netstatLoopbackBytes() throws -> UInt64? {
         #expect(rates(c.sample()) == [500, 50])
     }
 
+    @Test func countsOnlyEthernetLinksNotLoopbackTunnelsOrBridges() {
+        #expect(NetworkCollector.isCountedInterface(type: UInt8(IFT_ETHER)))
+        #expect(!NetworkCollector.isCountedInterface(type: UInt8(IFT_LOOP)))
+        #expect(!NetworkCollector.isCountedInterface(type: UInt8(IFT_OTHER))) // utun*, ipsec*
+        #expect(!NetworkCollector.isCountedInterface(type: UInt8(IFT_PPP)))
+        #expect(!NetworkCollector.isCountedInterface(type: UInt8(IFT_GIF)))
+        #expect(!NetworkCollector.isCountedInterface(type: UInt8(IFT_STF)))
+        #expect(!NetworkCollector.isCountedInterface(type: UInt8(IFT_BRIDGE)))
+    }
+
+    @Test func defaultCountersExcludeLoopbackAndTunnelInterfaces() throws {
+        let live = try #require(NetworkCollector.systemCounters())
+        let excluded = live.keys.filter {
+            $0.hasPrefix("lo") || $0.hasPrefix("utun") || $0.hasPrefix("ipsec")
+                || $0.hasPrefix("ppp") || $0.hasPrefix("gif") || $0.hasPrefix("stf")
+                || $0.hasPrefix("bridge")
+        }.sorted()
+        #expect(excluded.isEmpty)
+    }
+
     // Most interface APIs hand third-party apps only the low 32 bits. This can
     // tell them apart once loopback has carried more than 4 GiB since boot.
     @Test func readsTheSameFullCountAsNetstat() throws {
         func ours() -> UInt64? {
-            NetworkCollector.systemCounters { $0 == "lo0" }?["lo0"]?.rxBytes
+            NetworkCollector.systemCounters { name, _ in name == "lo0" }?["lo0"]?.rxBytes
         }
         let before = try #require(ours())
         let netstat = try #require(try netstatLoopbackBytes())

@@ -21,7 +21,7 @@ public final class NetworkCollector: Collector {
 
     public convenience init() {
         self.init(readCounters: {
-            NetworkCollector.systemCounters { !$0.hasPrefix("lo") }
+            NetworkCollector.systemCounters()
         })
     }
 
@@ -74,12 +74,21 @@ public final class NetworkCollector: Collector {
         return moved
     }
 
+    /// Only Ethernet/Wi-Fi links (`IFT_ETHER`), excluding loopback, tunnels
+    /// (`utun*`, `ipsec*`, `ppp*`, `gif*`, `stf*`), and bridges so VPN traffic
+    /// isn't counted on both the virtual tunnel and the physical link.
+    static func isCountedInterface(type: UInt8) -> Bool {
+        type == UInt8(IFT_ETHER)
+    }
+
     /// Reads each included interface's 64-bit counters from the interface MIB.
     /// Don't switch to `getifaddrs` or `NET_RT_IFLIST2`: for third-party apps the
     /// kernel truncates both to 32 bits (wrapping every 4 GiB) and rounds them
     /// down to 1 KiB, `if_data64` included.
     static func systemCounters(
-        where include: (String) -> Bool
+        where include: (_ name: String, _ type: UInt8) -> Bool = { _, type in
+            isCountedInterface(type: type)
+        }
     ) -> [String: InterfaceCounters]? {
         guard let list = if_nameindex() else { return nil }
         defer { if_freenameindex(list) }
@@ -89,7 +98,6 @@ public final class NetworkCollector: Collector {
         while entry.pointee.if_index != 0, let cName = entry.pointee.if_name {
             defer { entry += 1 }
             let name = String(cString: cName)
-            guard include(name) else { continue }
             var mib: [Int32] = [
                 CTL_NET, PF_LINK, NETLINK_GENERIC,
                 IFMIB_IFDATA, Int32(entry.pointee.if_index), IFDATA_GENERAL
@@ -97,6 +105,7 @@ public final class NetworkCollector: Collector {
             var data = ifmibdata()
             var size = MemoryLayout<ifmibdata>.size
             guard sysctl(&mib, u_int(mib.count), &data, &size, nil, 0) == 0 else { continue }
+            guard include(name, data.ifmd_data.ifi_type) else { continue }
             counters[name] = InterfaceCounters(
                 rxBytes: data.ifmd_data.ifi_ibytes, txBytes: data.ifmd_data.ifi_obytes
             )
