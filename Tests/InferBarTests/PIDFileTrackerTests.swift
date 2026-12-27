@@ -60,6 +60,9 @@ import Testing
         #expect(try reap(recorded: info(), live: info(start: 2000)) == [])
         #expect(try reap(recorded: info(), live: info(uid: 0)) == [])
         #expect(try reap(recorded: info(), live: info(path: "/bin/zsh", argv: ["-zsh"])) == [])
+        // Same arguments, different program.
+        let impostor = info(path: "/usr/bin/other", argv: ["/usr/bin/other"] + arguments)
+        #expect(try reap(recorded: info(), live: impostor) == [])
         #expect(try reap(recorded: info(), live: nil) == [])
     }
 

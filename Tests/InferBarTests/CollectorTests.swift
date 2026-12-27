@@ -84,9 +84,19 @@ private final class FakeSMC: SMCClientProtocol {
     }
 
     @Test func backsOffThenGivesUpOnOpenFailures() {
-        var opens = 0
-        _ = sampleRepeatedly(seconds: 5000) { opens += 1; throw SMCError.noEndpoint }
-        #expect(opens == 4)
+        var time = 0.0
+        var opens: [Double] = []
+        let collector = SMCCollector(
+            clientFactory: { opens.append(time); throw SMCError.noEndpoint },
+            thermalPressureProvider: { nil },
+            now: { Date(timeIntervalSince1970: time) }
+        )
+        for second in 0..<5000 {
+            time = Double(second)
+            _ = collector.sample()
+        }
+        // 60 s, then 300 s, then 900 s apart, then never again.
+        #expect(opens == [0, 60, 360, 1260])
     }
 
     @Test func boundsEnumerationWhenNoKeysAreFound() {
