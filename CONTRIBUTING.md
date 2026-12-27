@@ -18,7 +18,7 @@ swift build -c release
 Run the tests (Swift Testing; needs Swift 6 from Xcode 16+ or the Command Line Tools):
 
 ```sh
-./scripts/test.sh   # `swift test`, plus the macro plugin path on a Command Line Tools setup
+./scripts/test.sh   # `swift test`, plus the macro plugin path on a Command Line Tools setup (plain `swift test` can fail there)
 ```
 
 Run the menu-bar app or CLI snapshot:
