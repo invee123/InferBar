@@ -2,32 +2,49 @@ import Foundation
 import Darwin
 import CoreWLAN
 
-/// Interface byte counters via getifaddrs (deltas), plus Wi-Fi SSID/signal
-/// from CoreWLAN. Note: ifi_ibytes/obytes are 32-bit on macOS and wrap at
-/// ~4 GB per interface since boot — deltas handle normal use, a wrap shows
-/// as one spike (documented in results.md).
+/// Cumulative byte counters of one network interface.
+struct InterfaceCounters: Equatable {
+    var rxBytes: UInt64
+    var txBytes: UInt64
+}
+
+/// Network throughput from per-interface byte counters (deltas), plus Wi-Fi
+/// SSID/signal from CoreWLAN.
 public final class NetworkCollector: Collector {
     public let name = "network"
     public let interval: TimeInterval = 1.0
 
-    private var prevRx: UInt64?
-    private var prevTx: UInt64?
+    private let readCounters: () -> [String: InterfaceCounters]?
+    private let now: () -> Date
+    private var previous: [String: InterfaceCounters] = [:]
     private var prevTime: Date?
 
-    public init() {}
+    public convenience init() {
+        self.init(readCounters: {
+            NetworkCollector.systemCounters { !$0.hasPrefix("lo") }
+        })
+    }
+
+    init(
+        readCounters: @escaping () -> [String: InterfaceCounters]?,
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.readCounters = readCounters
+        self.now = now
+    }
 
     public func sample() -> Metrics? {
-        guard let (rx, tx) = interfaceBytes() else { return nil }
-        defer { prevRx = rx; prevTx = tx; prevTime = Date() }
+        guard let counters = readCounters() else { return nil }
+        let date = now()
+        defer { previous = counters; prevTime = date }
 
         var m: Metrics = [:]
-        // Detect 32-bit counter wrap (ifi_ibytes/obytes cap at ~4 GB per boot).
-        // Skip rate emission on wrap instead of dropping the whole sample (Wi-Fi stays intact).
-        if let prx = prevRx, let ptx = prevTx, let pt = prevTime, rx >= prx, tx >= ptx {
-            let dt = Date().timeIntervalSince(pt)
+        if let prevTime {
+            let dt = date.timeIntervalSince(prevTime)
             if dt > 0 {
-                m["rx_bytes_per_s"] = .num(rounded(Double(rx - prx) / dt))
-                m["tx_bytes_per_s"] = .num(rounded(Double(tx - ptx) / dt))
+                let moved = Self.bytesMoved(from: previous, to: counters)
+                m["rx_bytes_per_s"] = .num(rounded(Double(moved.rxBytes) / dt))
+                m["tx_bytes_per_s"] = .num(rounded(Double(moved.txBytes) / dt))
             }
         }
 
@@ -41,26 +58,49 @@ public final class NetworkCollector: Collector {
         return m
     }
 
-    /// Sum of ifi_ibytes/obytes across all non-loopback AF_LINK interfaces.
-    private func interfaceBytes() -> (UInt64, UInt64)? {
-        var head: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&head) == 0, let first = head else { return nil }
-        defer { freeifaddrs(head) }
-
-        var rx: UInt64 = 0, tx: UInt64 = 0
-        var ptr: UnsafeMutablePointer<ifaddrs>? = first
-        while let p = ptr {
-            defer { ptr = p.pointee.ifa_next }
-            guard let addr = p.pointee.ifa_addr else { continue }
-            guard addr.pointee.sa_family == UInt8(AF_LINK) else { continue }
-            let name = String(cString: p.pointee.ifa_name)
-            if name.hasPrefix("lo") { continue }
-            if let dataPtr = p.pointee.ifa_data {
-                let d = dataPtr.assumingMemoryBound(to: if_data.self).pointee
-                rx += UInt64(d.ifi_ibytes)
-                tx += UInt64(d.ifi_obytes)
-            }
+    /// Traffic between two readings. Taken per interface, so one that appears,
+    /// disappears or restarts its count can't distort the others' share.
+    static func bytesMoved(
+        from old: [String: InterfaceCounters], to new: [String: InterfaceCounters]
+    ) -> InterfaceCounters {
+        var moved = InterfaceCounters(rxBytes: 0, txBytes: 0)
+        for (name, current) in new {
+            guard let last = old[name],
+                  current.rxBytes >= last.rxBytes,
+                  current.txBytes >= last.txBytes else { continue }
+            moved.rxBytes += current.rxBytes - last.rxBytes
+            moved.txBytes += current.txBytes - last.txBytes
         }
-        return (rx, tx)
+        return moved
+    }
+
+    /// Reads each included interface's 64-bit counters from the interface MIB.
+    /// Don't switch to `getifaddrs` or `NET_RT_IFLIST2`: for third-party apps the
+    /// kernel truncates both to 32 bits (wrapping every 4 GiB) and rounds them
+    /// down to 1 KiB, `if_data64` included.
+    static func systemCounters(
+        where include: (String) -> Bool
+    ) -> [String: InterfaceCounters]? {
+        guard let list = if_nameindex() else { return nil }
+        defer { if_freenameindex(list) }
+
+        var counters: [String: InterfaceCounters] = [:]
+        var entry = list
+        while entry.pointee.if_index != 0, let cName = entry.pointee.if_name {
+            defer { entry += 1 }
+            let name = String(cString: cName)
+            guard include(name) else { continue }
+            var mib: [Int32] = [
+                CTL_NET, PF_LINK, NETLINK_GENERIC,
+                IFMIB_IFDATA, Int32(entry.pointee.if_index), IFDATA_GENERAL
+            ]
+            var data = ifmibdata()
+            var size = MemoryLayout<ifmibdata>.size
+            guard sysctl(&mib, u_int(mib.count), &data, &size, nil, 0) == 0 else { continue }
+            counters[name] = InterfaceCounters(
+                rxBytes: data.ifmd_data.ifi_ibytes, txBytes: data.ifmd_data.ifi_obytes
+            )
+        }
+        return counters
     }
 }
