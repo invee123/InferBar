@@ -11,7 +11,8 @@ import Foundation
 /// - Pauses periodic polling while inactive (popover closed) for zero idle
 ///   polling overhead, and resumes immediately when activated. After a long
 ///   pause the delta collectors are re-primed first, so rates never average
-///   over the time the popover was closed.
+///   over the time the popover was closed. Nothing is delivered until that
+///   finishes, so readings from before the pause are never sent as new.
 final class SnapshotScheduler {
 
     private let fastCollectors: [Collector]
@@ -30,6 +31,7 @@ final class SnapshotScheduler {
     private var isStopped = false
     private var primingStarted = false
     private var primed = false
+    private var isRepriming = false // fast readings are old; hold snapshots back
     private var latestMetrics: [String: Metrics] = [:]
     private var lastSampledAt: [String: Date] = [:]
     private var inFlightAsync: Set<String> = []
@@ -80,6 +82,12 @@ final class SnapshotScheduler {
         return isActive && !isStopped
     }
 
+    /// True when the last delivered readings predate a pause, so showing them
+    /// would present old numbers as current.
+    var isSnapshotStale: Bool {
+        fastBaselinesAreStale(at: now())
+    }
+
     var currentSnapshot: [String: Value] {
         lock.lock(); defer { lock.unlock() }
         return buildSnapshotLocked(at: now())
@@ -109,6 +117,10 @@ final class SnapshotScheduler {
     /// first launch, enumerate SMC keys), then delivers a real sample after
     /// `primeDelay`. Must run on `fastQueue`.
     private func primeFastCollectors(thenDispatchAsync force: Bool) {
+        lock.lock()
+        isRepriming = !fastCollectors.isEmpty
+        lock.unlock()
+
         for collector in fastCollectors {
             _ = collector.sample()
         }
@@ -257,6 +269,7 @@ final class SnapshotScheduler {
                 }
                 lastSampledAt[name] = date
             }
+            isRepriming = false
             snapshot = buildSnapshotLocked(at: date)
         }
         lock.unlock()
@@ -302,7 +315,7 @@ final class SnapshotScheduler {
                     } else {
                         self.latestMetrics.removeValue(forKey: collector.name)
                     }
-                    snapshot = self.buildSnapshotLocked(at: completedAt)
+                    snapshot = self.isRepriming ? nil : self.buildSnapshotLocked(at: completedAt)
                 }
                 self.lock.unlock()
 

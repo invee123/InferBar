@@ -25,8 +25,8 @@ final class PopoverViewController: NSPopover {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
 
-    func update(snapshot: [String: Value]) {
-        contentVC.update(snapshot: snapshot)
+    func update(snapshot: [String: Value], isStale: Bool = false) {
+        contentVC.update(snapshot: snapshot, isStale: isStale)
         let size = contentVC.preferredContentSize
         // Avoid resetting contentSize every tick when unchanged — that can animate/grow.
         if abs(size.width - contentSize.width) > 0.5 || abs(size.height - contentSize.height) > 0.5 {

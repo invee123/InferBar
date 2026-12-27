@@ -106,9 +106,15 @@ final class PopoverContentViewController: NSViewController {
         preferredContentSize = NSSize(width: Self.popoverWidth, height: 380)
     }
 
-    func update(snapshot: [String: Value]) {
+    /// `isStale` keeps the layout but blanks the readings, so old numbers aren't
+    /// shown as current while new ones are being sampled.
+    func update(snapshot: [String: Value], isStale: Bool = false) {
+        loadViewIfNeeded() // `refresh` fills views that `loadView` creates
         self.snapshot = snapshot
         refresh()
+        for section in [modelHeader, gridStack, memoryCard, ioRow] {
+            section.alphaValue = isStale ? 0 : 1
+        }
     }
 
     // MARK: - Tiles

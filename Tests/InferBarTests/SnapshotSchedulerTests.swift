@@ -31,7 +31,10 @@ private final class FakeCollector: Collector {
             lastSample = now
             clock.value = now.addingTimeInterval(takes)
         }
-        return ["window": .num(lastSample.map { now.timeIntervalSince($0) } ?? -1)]
+        return [
+            "window": .num(lastSample.map { now.timeIntervalSince($0) } ?? -1),
+            "at": .num(now.timeIntervalSince1970)
+        ]
     }
 }
 
@@ -150,6 +153,37 @@ private final class FakeCollector: Collector {
         scheduler.setActive(true)
         #expect(waitUntil { delivered.value.count == 2 })
         #expect(window(delivered.value[1], "fast") == 0)
+    }
+
+    @Test func reopeningAfterALongPauseNeverDeliversTheOldReadings() {
+        let clock = Box(Date(timeIntervalSince1970: 0))
+        let fast = FakeCollector("fast", clock: clock)
+        let http = FakeCollector("http", clock: clock)
+        // The HTTP collector finishes while the fast ones are still re-priming.
+        let scheduler = SnapshotScheduler(
+            fastCollectors: [fast], asyncCollectors: [http],
+            tickInterval: 3600, primeDelay: 0.2,
+            now: { clock.value }, deliveryQueue: nil
+        )
+        defer { scheduler.stop() }
+        let delivered = Box<[[String: Value]]>([])
+        scheduler.onSnapshot = { snapshot in delivered.mutate { $0.append(snapshot) } }
+        func sampledAt(_ snapshot: [String: Value]) -> Double? {
+            metrics(snapshot["fast"])?["at"]?.double
+        }
+
+        scheduler.primeAndStartIdle()
+        #expect(waitUntil { delivered.value.contains { sampledAt($0) == 0 } })
+        #expect(!scheduler.isSnapshotStale)
+
+        clock.value = Date(timeIntervalSince1970: 600)
+        #expect(scheduler.isSnapshotStale)
+        delivered.value = []
+        scheduler.setActive(true)
+
+        #expect(waitUntil { !delivered.value.isEmpty })
+        #expect(delivered.value.allSatisfy { sampledAt($0) == 600 })
+        #expect(!scheduler.isSnapshotStale)
     }
 
     @Test func refreshingWhileClosedDoesNotReportRatesOverThePause() {

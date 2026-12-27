@@ -215,7 +215,7 @@ final class StatusItemManager: NSObject, NSPopoverDelegate {
 
     private func showPopover() {
         guard let button = statusItem.button else { return }
-        popover.update(snapshot: cachedSnapshot)
+        popover.update(snapshot: cachedSnapshot, isStale: scheduler.isSnapshotStale)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popoverSession.didOpen { [weak self] in
             self?.closePopover()
