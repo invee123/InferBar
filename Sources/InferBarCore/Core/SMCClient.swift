@@ -82,16 +82,21 @@ enum SMCError: Error, CustomStringConvertible {
     }
 }
 
-final class SMCClient {
+protocol SMCClientProtocol: AnyObject {
+    func enumerateTempKeys() -> [String]
+    func readFlt(_ name: String) -> Float?
+}
+
+final class SMCClient: SMCClientProtocol {
     let conn: io_connect_t
 
     init() throws {
         assertSMCLayout() // fail fast on FFI drift, before any kernel call
         let match = IOServiceMatching("AppleSMC")
         var iter: io_iterator_t = 0
-        defer { IOObjectRelease(iter) }
         guard IOServiceGetMatchingServices(smcMasterPort, match, &iter) == KERN_SUCCESS
         else { throw SMCError.noService }
+        defer { IOObjectRelease(iter) }
         var opened: io_connect_t = 0
         while true {
             let service = IOIteratorNext(iter)

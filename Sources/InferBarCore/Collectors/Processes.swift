@@ -67,14 +67,29 @@ public final class ProcessesCollector: Collector {
         return m
     }
 
+    /// Converts the byte-size estimate returned by `proc_listpids(..., nil, 0)`
+    /// into a `pid_t` element count (plus headroom for processes spawned between
+    /// the size query and the read).
+    static func pidCapacity(forBytes byteCount: Int, headroom: Int = 32) -> Int {
+        guard byteCount > 0 else { return 0 }
+        let stride = MemoryLayout<pid_t>.size
+        let baseCount = (byteCount + stride - 1) / stride
+        return baseCount + max(0, headroom)
+    }
+
     private func listPids() -> [pid_t]? {
         // Signature: (uint32 type, uint32 typeinfo, void *buffer, int buffersize).
-        let cap = Int(proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0))
-        guard cap > 0 else { return [] }
-        var pids = [pid_t](repeating: 0, count: cap)
-        let n = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(cap * MemoryLayout<pid_t>.size))
+        // proc_listpids returns the required buffer size in BYTES, not PID count.
+        let estimatedBytes = Int(proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0))
+        guard estimatedBytes > 0 else { return estimatedBytes == 0 ? [] : nil }
+        let count = Self.pidCapacity(forBytes: estimatedBytes)
+        let bufferBytes = count * MemoryLayout<pid_t>.size
+        guard bufferBytes <= Int(Int32.max) else { return nil }
+        var pids = [pid_t](repeating: 0, count: count)
+        let n = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(bufferBytes))
         guard n > 0 else { return nil }
-        return Array(pids.prefix(Int(n) / MemoryLayout<pid_t>.size))
+        let returnedCount = min(count, Int(n) / MemoryLayout<pid_t>.size)
+        return Array(pids.prefix(returnedCount))
     }
 
     private func procName(_ pid: pid_t) -> String {

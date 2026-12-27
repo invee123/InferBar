@@ -23,29 +23,92 @@ func osThermalPressure() -> Int64? {
 /// Die temps + system power from the AppleSMC user client. Temp keys are
 /// enumerated once at first sample; per-sample reads touch only the cached
 /// ~50 keys (Tp/Te/Ts = CPU, Tg = GPU, PSTR = total system power).
+///
+/// If opening AppleSMC fails or key enumeration returns 0 keys, the collector
+/// backs off exponentially and latches permanently after exhausting retries so
+/// it never spams `IOServiceGetMatchingServices` every tick.
 public final class SMCCollector: Collector {
     public let name = "smc"
     public let interval: TimeInterval = 2.0
 
-    private var client: SMCClient?
-    private var tempKeys: [String] = []
-    private var enumerated = false
+    private let clientFactory: () throws -> SMCClientProtocol
+    private let thermalPressureProvider: () -> Int64?
+    private let now: () -> Date
+    private let retryBackoff: [TimeInterval]
 
-    public init() {}
+    private var client: SMCClientProtocol?
+    private var tempKeys: [String] = []
+    private var keysLatched = false
+    private var openLatched = false
+    private var openFailures = 0
+    private var nextOpenRetryAt: Date?
+    private var enumFailures = 0
+    private var nextEnumRetryAt: Date?
+
+    public convenience init() {
+        self.init(
+            clientFactory: { try SMCClient() },
+            thermalPressureProvider: osThermalPressure,
+            now: Date.init,
+            retryBackoff: [60, 300, 900]
+        )
+    }
+
+    init(
+        clientFactory: @escaping () throws -> SMCClientProtocol,
+        thermalPressureProvider: @escaping () -> Int64? = osThermalPressure,
+        now: @escaping () -> Date = Date.init,
+        retryBackoff: [TimeInterval] = [60, 300, 900]
+    ) {
+        self.clientFactory = clientFactory
+        self.thermalPressureProvider = thermalPressureProvider
+        self.now = now
+        self.retryBackoff = retryBackoff
+    }
 
     public func sample() -> Metrics? {
-        if !enumerated {
+        let current = now()
+
+        if client == nil {
+            guard !openLatched else { return nil }
+            if let retryAt = nextOpenRetryAt, current < retryAt {
+                return nil
+            }
             do {
-                let c = try SMCClient()
-                let keys = c.enumerateTempKeys()
-                client = c
-                tempKeys = keys
-                enumerated = !keys.isEmpty
+                client = try clientFactory()
+                openFailures = 0
+                nextOpenRetryAt = nil
             } catch {
+                if let smcError = error as? SMCError, smcError == .noService {
+                    openLatched = true
+                } else if openFailures < retryBackoff.count {
+                    nextOpenRetryAt = current.addingTimeInterval(retryBackoff[openFailures])
+                    openFailures += 1
+                } else {
+                    openLatched = true
+                }
                 return nil
             }
         }
         guard let c = client else { return nil }
+
+        if !keysLatched {
+            let shouldEnumerate = nextEnumRetryAt.map { current >= $0 } ?? true
+            if shouldEnumerate {
+                let keys = c.enumerateTempKeys()
+                if !keys.isEmpty {
+                    tempKeys = keys
+                    keysLatched = true
+                    enumFailures = 0
+                    nextEnumRetryAt = nil
+                } else if enumFailures < retryBackoff.count {
+                    nextEnumRetryAt = current.addingTimeInterval(retryBackoff[enumFailures])
+                    enumFailures += 1
+                } else {
+                    keysLatched = true
+                }
+            }
+        }
 
         var cpu: [Float] = [], gpu: [Float] = []
         for n in tempKeys where n != "PSTR" {
@@ -68,7 +131,7 @@ public final class SMCCollector: Collector {
             m["gpu_temp_max_c"] = .num(rounded(Double(gpu.max()!)))
         }
         if let pstr = c.readFlt("PSTR") { m["system_power_watts"] = .num(rounded(Double(pstr), 1)) }
-        if let level = osThermalPressure() { m["thermal_pressure_level"] = .num(Double(level)) }
+        if let level = thermalPressureProvider() { m["thermal_pressure_level"] = .num(Double(level)) }
         return m.isEmpty ? nil : m
     }
 }

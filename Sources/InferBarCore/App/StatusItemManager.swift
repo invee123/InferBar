@@ -1,36 +1,114 @@
 import AppKit
 
+// MARK: - PopoverSessionController
+
+/// Tracks the global NSEvent monitor and active polling state for the popover.
+/// Guarantees the global monitor is torn down and polling pauses whenever AppKit
+/// dismisses the popover (Esc, Mission Control space switch, focus change, etc.).
+final class PopoverSessionController: NSObject, NSPopoverDelegate {
+    private let addMonitor: (@escaping () -> Void) -> Any?
+    private let removeMonitor: (Any) -> Void
+    private let onActiveChanged: (Bool) -> Void
+    private var eventMonitor: Any?
+
+    init(
+        addMonitor: @escaping (@escaping () -> Void) -> Any? = { handler in
+            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
+                handler()
+            }
+        },
+        removeMonitor: @escaping (Any) -> Void = { NSEvent.removeMonitor($0) },
+        onActiveChanged: @escaping (Bool) -> Void
+    ) {
+        self.addMonitor = addMonitor
+        self.removeMonitor = removeMonitor
+        self.onActiveChanged = onActiveChanged
+        super.init()
+    }
+
+    deinit {
+        tearDownMonitor()
+    }
+
+    var hasActiveMonitor: Bool { eventMonitor != nil }
+
+    func didOpen(onOutsideClick: @escaping () -> Void) {
+        tearDownMonitor()
+        onActiveChanged(true)
+        eventMonitor = addMonitor(onOutsideClick)
+    }
+
+    func didClose() {
+        tearDownMonitor()
+        onActiveChanged(false)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        didClose()
+    }
+
+    private func tearDownMonitor() {
+        if let monitor = eventMonitor {
+            removeMonitor(monitor)
+            eventMonitor = nil
+        }
+    }
+}
+
 // MARK: - StatusItemManager
 
-/// Manages the NSStatusBar item and its popover. Holds persistent collectors so
-/// SMC key enumeration runs once and delta counters sample cleanly every second.
+/// Manages the NSStatusBar item and its popover. Holds persistent collectors via
+/// `SnapshotScheduler` so SMC key enumeration runs once, per-collector intervals
+/// are respected, blocking HTTP LLM calls run off the fast-path serial queue,
+/// and periodic polling pauses while the popover is closed.
 /// Left-click toggles the popover; right-click opens a compact menu with Quit.
-final class StatusItemManager: NSObject {
+final class StatusItemManager: NSObject, NSPopoverDelegate {
 
     private let statusItem: NSStatusItem
     private let popover: PopoverViewController
-    private let sampleQueue = DispatchQueue(label: "com.inferbar.sampler", qos: .userInitiated)
-    private let updateTimer: DispatchSourceTimer
-    private let collectors: [Collector] = [
-        CPUCollector(), MemoryCollector(), DiskCollector(), NetworkCollector(),
-        BatteryCollector(), ProcessesCollector(), GPUCollector(), SMCCollector(),
-        LMStudioCollector(), LlamaCppCollector()
-    ]
-    private var primed = false
+    private let scheduler: SnapshotScheduler
+    private var popoverSession: PopoverSessionController!
     private var cachedSnapshot: [String: Value] = [:]
-    private var eventMonitor: Any?
 
     // MARK: Init
 
     override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         popover = PopoverViewController()
-        updateTimer = DispatchSource.makeTimerSource(queue: sampleQueue)
+        scheduler = SnapshotScheduler(
+            fastCollectors: [
+                CPUCollector(),
+                MemoryCollector(),
+                DiskCollector(),
+                NetworkCollector(),
+                BatteryCollector(),
+                ProcessesCollector(),
+                GPUCollector(),
+                SMCCollector()
+            ],
+            asyncCollectors: [
+                LMStudioCollector(),
+                LlamaCppCollector()
+            ]
+        )
 
         super.init()
 
+        popoverSession = PopoverSessionController { [weak self] active in
+            self?.scheduler.setActive(active)
+        }
+
+        popover.delegate = self
         popover.onQuit = { NSApp.terminate(nil) }
         popover.onOpenActivityMonitor = { [weak self] in self?.openActivityMonitor() }
+
+        scheduler.onSnapshot = { [weak self] snapshot in
+            guard let self else { return }
+            self.cachedSnapshot = snapshot
+            if self.popover.isShown {
+                self.popover.update(snapshot: snapshot)
+            }
+        }
 
         if let button = statusItem.button {
             let image = NSImage(
@@ -45,9 +123,8 @@ final class StatusItemManager: NSObject {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
-        updateTimer.schedule(deadline: .now(), repeating: .seconds(1), leeway: .milliseconds(100))
-        updateTimer.setEventHandler { [weak self] in self?.update() }
-        updateTimer.resume()
+        // Warm up initial snapshot once, then stay idle until the popover opens.
+        scheduler.primeAndStartIdle()
 
         // SYSMON_PREVIEW=1 auto-opens the popover once for screenshot validation.
         if ProcessInfo.processInfo.environment["SYSMON_PREVIEW"] == "1" {
@@ -65,34 +142,19 @@ final class StatusItemManager: NSObject {
     }
 
     deinit {
-        updateTimer.cancel()
-        if let eventMonitor {
-            NSEvent.removeMonitor(eventMonitor)
-        }
+        stop()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
-    // MARK: Update (always runs on sampleQueue)
+    func stop() {
+        popoverSession?.didClose()
+        scheduler.stop()
+    }
 
-    private func update() {
-        if !primed {
-            for c in collectors { _ = c.sample() }
-            Thread.sleep(forTimeInterval: 0.5)
-            primed = true
-        }
+    // MARK: - NSPopoverDelegate
 
-        var snapshot: [String: Value] = ["timestamp": .str(Date().ISO8601Format())]
-        for c in collectors {
-            if let m = c.sample() { snapshot[c.name] = .obj(m) }
-        }
-
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.cachedSnapshot = snapshot
-            if self.popover.isShown {
-                self.popover.update(snapshot: snapshot)
-            }
-        }
+    func popoverDidClose(_ notification: Notification) {
+        popoverSession.popoverDidClose(notification)
     }
 
     // MARK: - Click handling & context menu
@@ -136,7 +198,7 @@ final class StatusItemManager: NSObject {
     }
 
     @objc private func refreshNow() {
-        sampleQueue.async { [weak self] in self?.update() }
+        scheduler.refreshNow()
     }
 
     @objc private func openActivityMonitor() {
@@ -153,23 +215,15 @@ final class StatusItemManager: NSObject {
 
     private func showPopover() {
         guard let button = statusItem.button else { return }
-        if let eventMonitor {
-            NSEvent.removeMonitor(eventMonitor)
-            self.eventMonitor = nil
-        }
         popover.update(snapshot: cachedSnapshot)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        popoverSession.didOpen { [weak self] in
             self?.closePopover()
         }
     }
 
     private func closePopover() {
         popover.performClose(nil)
-        if let eventMonitor {
-            NSEvent.removeMonitor(eventMonitor)
-            self.eventMonitor = nil
-        }
+        popoverSession.didClose()
     }
-
 }
