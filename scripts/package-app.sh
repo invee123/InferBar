@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 APP_NAME="InferBar"
-VERSION="1.0.0"
+VERSION="1.1.0"
 CREATE_ZIP=false
 INSTALL_APP=false
 SKIP_BUILD=false
