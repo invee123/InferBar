@@ -2,7 +2,7 @@
 
 A lightweight, zero-dependency native AppKit macOS menu-bar monitor built for **Apple Silicon** and **local LLM inference** (`llama.cpp` / `llama-swap` and `LM Studio`).
 
-Designed to stay out of your way: icon-only in the menu bar, no `sudo`, no background daemons, and no telemetry.
+Designed to stay out of your way: icon-only in the menu bar, monitoring without `sudo` or background daemons, and no telemetry.
 
 <p align="center">
   <img src="assets/demo.gif" alt="InferBar popover showing live LLM tok/s, RAM compression/swap, temps, and system metrics" width="426" />
@@ -24,6 +24,12 @@ Designed to stay out of your way: icon-only in the menu bar, no `sudo`, no backg
 - **Battery**: health %, cycle count, and power state (intentionally omits battery % since macOS already displays it in the menu bar).
 - **Disk**: utilization % and read/write rates.
 - **Network**: live download/upload rates (↓/↑) and Wi-Fi RSSI/SSID.
+
+### Power Controls
+InferBar detects which Mac it is running on and only shows the controls that Mac supports; desktops show none.
+
+- **Charge limit**: 80–100% uses the limit built into macOS 26.4 and later, with no password or helper. Lower limits (50–75%), and any limit on older macOS versions, need [`batt`](https://github.com/charlie0129/batt), a background service that runs as root. InferBar offers to install it with Homebrew and start it the first time you pick such a limit, and never does so unasked.
+- **Stay awake with lid closed**: switches system sleep off (`pmset disablesleep`), so macOS asks for an administrator password each time you flip it. While it is on, the Mac doesn't sleep at all — not when idle, not from the Apple menu — and it stays on after you quit InferBar. Turn it off before putting the Mac in a bag: it can overheat or drain its battery.
 
 ### Local LLM Awareness
 - Shows the **active / loading / loaded model** header with live **Read / Write tok/s**.
@@ -86,8 +92,8 @@ All configuration is optional via environment variables:
 
 InferBar is **100% local**:
 - Zero telemetry, zero analytics, zero crash reporting.
-- No `sudo` required.
-- Only connects to the localhost LLM servers you configure.
+- No `sudo` required for monitoring. Only the lid control and setting up `batt` need an administrator, through macOS's own prompt; InferBar never sees your password.
+- Only connects to the localhost LLM servers you configure (Homebrew downloads `batt` if you choose to install it).
 
 ## Project Notes
 

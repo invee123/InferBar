@@ -8,12 +8,15 @@ final class PopoverContentViewController: NSViewController {
 
     var onQuit: (() -> Void)?
     var onOpenActivityMonitor: (() -> Void)?
+    var onSetChargeLimit: ((Int) -> Void)?
+    var onSetStaysAwakeWithLidClosed: ((Bool) -> Void)?
 
     private let rootStack = NSStackView()
     private let modelHeader = ModelHeaderView()
     private let gridStack = NSStackView()
     private let memoryCard = MemoryCardView()
     private let ioRow = NSStackView()
+    private let powerCard = PowerCardView()
     private let footer = PopoverFooterView()
     private var tiles: [String: MetricCardView] = [:]
 
@@ -96,6 +99,13 @@ final class PopoverContentViewController: NSViewController {
         rootStack.addArrangedSubview(ioRow)
         ioRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
 
+        powerCard.isHidden = true
+        powerCard.onSetChargeLimit = { [weak self] in self?.onSetChargeLimit?($0) }
+        powerCard.onSetStaysAwakeWithLidClosed = { [weak self] in self?.onSetStaysAwakeWithLidClosed?($0) }
+        powerCard.translatesAutoresizingMaskIntoConstraints = false
+        rootStack.addArrangedSubview(powerCard)
+        powerCard.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+
         footer.onQuit = { [weak self] in self?.onQuit?() }
         footer.onOpenActivityMonitor = { [weak self] in self?.onOpenActivityMonitor?() }
         footer.translatesAutoresizingMaskIntoConstraints = false
@@ -112,9 +122,19 @@ final class PopoverContentViewController: NSViewController {
         loadViewIfNeeded() // `refresh` fills views that `loadView` creates
         self.snapshot = snapshot
         refresh()
-        for section in [modelHeader, gridStack, memoryCard, ioRow] {
+        for section in [modelHeader, gridStack, memoryCard, ioRow, powerCard] {
             section.alphaValue = isStale ? 0 : 1
         }
+    }
+
+    /// Power settings are read on their own whenever the popover opens, so they
+    /// are current even while the other readings are still blanked.
+    func updatePower(state: PowerState, status: PowerController.Status) {
+        loadViewIfNeeded()
+        powerCard.configure(state: state, status: status)
+        powerCard.isHidden = !state.hasControls
+        powerCard.alphaValue = 1
+        preferredContentSize = NSSize(width: Self.popoverWidth, height: intrinsicPopoverHeight())
     }
 
     // MARK: - Tiles

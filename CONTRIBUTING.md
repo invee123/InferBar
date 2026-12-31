@@ -38,7 +38,7 @@ SYSMON_DEBUG=1 .build/debug/InferBar     # enables NSLog diagnostics for stream 
 ## Design Principles
 
 - **Zero external dependencies**: Only Apple system frameworks (AppKit, IOKit, Foundation, etc.) — no third-party Swift packages.
-- **No `sudo` required**: All telemetry uses unprivileged macOS APIs and localhost endpoints.
+- **No `sudo` for monitoring**: All telemetry uses unprivileged macOS APIs and localhost endpoints. Only a setting the user changes may ask for an administrator, through the macOS prompt (`runAsAdministrator`).
 - **100% local**: No analytics, no crash reporting, no outbound requests beyond localhost LLM servers configured by the user.
 
 ## Reporting Sensor / SMC Issues

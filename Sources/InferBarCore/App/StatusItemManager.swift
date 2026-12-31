@@ -67,6 +67,7 @@ final class StatusItemManager: NSObject, NSPopoverDelegate {
     private let statusItem: NSStatusItem
     private let popover: PopoverViewController
     private let scheduler: SnapshotScheduler
+    private let power = PowerController()
     private var popoverSession: PopoverSessionController!
     private var cachedSnapshot: [String: Value] = [:]
 
@@ -102,6 +103,11 @@ final class StatusItemManager: NSObject, NSPopoverDelegate {
         popover.onQuit = { NSApp.terminate(nil) }
         popover.onOpenActivityMonitor = { [weak self] in self?.openActivityMonitor() }
 
+        popover.onSetChargeLimit = { [weak self] in self?.setChargeLimit($0) }
+        popover.onSetStaysAwakeWithLidClosed = { [weak self] in self?.power.setStaysAwakeWithLidClosed($0) }
+
+        power.onChange = { [weak self] in self?.updatePowerCard() }
+
         scheduler.onSnapshot = { [weak self] snapshot in
             guard let self else { return }
             self.cachedSnapshot = snapshot
@@ -125,6 +131,7 @@ final class StatusItemManager: NSObject, NSPopoverDelegate {
 
         // Warm up initial snapshot once, then stay idle until the popover opens.
         scheduler.primeAndStartIdle()
+        power.reload()
 
         // SYSMON_PREVIEW=1 auto-opens the popover once for screenshot validation.
         if ProcessInfo.processInfo.environment["SYSMON_PREVIEW"] == "1" {
@@ -155,6 +162,7 @@ final class StatusItemManager: NSObject, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         popoverSession.popoverDidClose(notification)
+        power.dismissFailure()
     }
 
     // MARK: - Click handling & context menu
@@ -211,11 +219,54 @@ final class StatusItemManager: NSObject, NSPopoverDelegate {
         NSApp.terminate(nil)
     }
 
+    // MARK: - Power controls
+
+    private func updatePowerCard() {
+        guard let state = power.state else { return }
+        popover.updatePower(state: state, status: power.status)
+    }
+
+    private func setChargeLimit(_ percent: Int) {
+        if power.state?.chargeLimit?.optionsNeedingBatt.contains(percent) == true,
+           !confirmBattSetup(for: percent) {
+            updatePowerCard() // put the menu back on the limit in force
+            return
+        }
+        power.setChargeLimit(percent)
+    }
+
+    /// Setting up batt adds a root service to this Mac, so never do it unasked.
+    private func confirmBattSetup(for percent: Int) -> Bool {
+        closePopover()
+        let alert = NSAlert()
+        alert.messageText = "A \(percent)% limit needs batt"
+        let reason = "macOS can't set this limit itself. batt is a free, open-source background "
+            + "service that can. It runs as root and starts with your Mac."
+        if power.canSetUpBatt {
+            alert.informativeText = reason + "\n\nInferBar will "
+                + (power.isBattInstalled ? "start it" : "install it with Homebrew, start it,")
+                + " and set the limit. macOS will ask for an administrator password."
+            alert.addButton(withTitle: power.isBattInstalled ? "Start batt" : "Install batt")
+        } else {
+            alert.informativeText = reason + "\n\nInstall it from its website, then choose the limit again."
+            alert.addButton(withTitle: "Open Website")
+        }
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        if !power.canSetUpBatt {
+            NSWorkspace.shared.open(BattClient.installationPage)
+            return false
+        }
+        return true
+    }
+
     // MARK: - Popover toggle
 
     private func showPopover() {
         guard let button = statusItem.button else { return }
         popover.update(snapshot: cachedSnapshot, isStale: scheduler.isSnapshotStale)
+        power.reload()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popoverSession.didOpen { [weak self] in
             self?.closePopover()

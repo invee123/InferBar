@@ -19,6 +19,13 @@ M0–M3 done (18 Nov 2026). Icon-only status item + compact click popover. CLI `
 - [x] PipeLineReader: quote-aware NDJSON + multi-chunk accumulation (16 KiB pipe reads)
 - [x] Validated: small + ~20 KiB prompts → `tokens_per_sec` / `ttft_ms` in cache + `snapshot --json`
 
+## Power controls (31 Dec 2026)
+
+- [x] Charge limit: native PowerUI client (80–100%, no root), `batt` for 50–75% and older macOS
+- [x] Stay awake with lid closed: `pmset -a disablesleep` behind the macOS administrator prompt
+- [x] Options follow the hardware (battery, lid, native limit, batt); hidden on desktops
+- Not used: the unprivileged `kPMSetClamshellSleepState` call. powerd shares that bit and clears it on display changes, which sleeps a closed Mac
+
 ## Still open
 
 - [ ] GPU utilization % via IOReport
