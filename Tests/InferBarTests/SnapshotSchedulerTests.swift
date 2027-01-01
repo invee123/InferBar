@@ -99,9 +99,9 @@ private final class FakeCollector: Collector {
     }
 
     @Test func theLLMBackendsAreReadEverySecondWhileOpen() {
-        // Live tok/s needs two /slots samples during one reply.
+        // Live tok/s needs 1 Hz polling during a reply.
+        #expect(OMLXCollector().interval <= 1)
         #expect(LlamaCppCollector().interval <= 1)
-        #expect(LMStudioCollector().interval <= 1)
     }
 
     @Test func aBlockedHTTPCollectorNeverStallsOrOverlaps() {

@@ -11,13 +11,14 @@ M0–M3 done (18 Nov 2026). Icon-only status item + compact click popover. CLI `
 - [x] Missing rows hidden; Quit in popover + right-click Quit menu
 - [x] CLI unchanged
 
-## Live tok/s (lms log stream) — done (19 Nov 2026)
+## oMLX support + LM Studio removal (1 Jan 2027)
 
-- [x] Spike NDJSON keys → `spike/lms-log-stream.md`
-- [x] `LMStudioStreamMonitor` long-lived `lms log stream` + atomic cache
-- [x] `LMStudioCollector` merges perf; CLI reads cache when GUI owns the stream
-- [x] PipeLineReader: quote-aware NDJSON + multi-chunk accumulation (16 KiB pipe reads)
-- [x] Validated: small + ~20 KiB prompts → `tokens_per_sec` / `ttft_ms` in cache + `snapshot --json`
+- [x] `LLMServerProbe`: shared `llama-swap` `/running` cache, dynamic oMLX upstream port discovery (`proxy` / `cmd` + `omlx-server` `ps`/`lsof` fallback), `/health` confirmation
+- [x] `OMLXCollector` + `OMLXAuth` + `OMLXStateStore`: live `/admin/api/activity` tok/s, prompt speed, memory, pressure, and status; lazy `/v1/models/status` aliases; on-demand `/admin/api/stats` session fallback; `/api/status` 401 fallback; atomic `omlx_stats.json`
+- [x] `LlamaCppCollector`: keeps `llama-swap`/`llama.cpp` fallback, yields when `llama-swap`'s active upstream is oMLX, and never misidentifies direct oMLX as `llama-server`
+- [x] Two-line `ModelHeaderView` showing model, status (`Generating` / `Prefilling` / `Loading…` / `Idle`), Read/Write tok/s, and oMLX memory
+- [x] Removed `LMStudioCollector`, `LMStudioStreamMonitor`, `PipeLineReader`, `PIDFileTracker`, tests, and `LMSTUDIO_*` env vars
+- [x] Added `--install-dir` to `scripts/package-app.sh` for installing to `~/Applications/InferBar.app`
 
 ## Power controls (31 Dec 2026)
 

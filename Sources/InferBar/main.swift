@@ -15,7 +15,7 @@ if args.first == "snapshot", args.contains("--json") {
     let collectors: [Collector] = [
         CPUCollector(), MemoryCollector(), DiskCollector(), NetworkCollector(),
         BatteryCollector(), ProcessesCollector(), GPUCollector(), SMCCollector(),
-        LMStudioCollector(), LlamaCppCollector()
+        OMLXCollector(), LlamaCppCollector()
     ]
 
     // Pass 1 primes delta state (and SMC key enumeration); pass 2 is the real sample.

@@ -9,6 +9,7 @@ APP_NAME="InferBar"
 VERSION="1.1.0"
 CREATE_ZIP=false
 INSTALL_APP=false
+INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 SKIP_BUILD=false
 
 usage() {
@@ -18,13 +19,15 @@ Usage: $(basename "$0") [options]
 Build, bundle, sign, and optionally archive or install ${APP_NAME}.app.
 
 Options:
-  --version <ver>   Set CFBundleShortVersionString (default: ${VERSION})
-  --zip             Create dist/${APP_NAME}-<version>.zip using ditto
-  --install         Replace /Applications/${APP_NAME}.app (stops running instance)
-  --skip-build      Reuse existing .build/release/${APP_NAME}
-  -h, --help        Show this help message and exit
+  --version <ver>      Set CFBundleShortVersionString (default: ${VERSION})
+  --zip                Create dist/${APP_NAME}-<version>.zip using ditto
+  --install            Replace <install-dir>/${APP_NAME}.app (stops running instance)
+  --install-dir <dir>  Target directory for --install (default: /Applications, e.g. ~/Applications)
+  --skip-build         Reuse existing .build/release/${APP_NAME}
+  -h, --help           Show this help message and exit
 
 Environment variables:
+  INSTALL_DIR        Default directory for --install when --install-dir is omitted.
   CODESIGN_IDENTITY  Developer ID identity for hardened signing (--options runtime --timestamp).
                      When unset, performs ad-hoc signing (--sign -).
   NOTARY_PROFILE     Keychain profile name for xcrun notarytool submission and stapling.
@@ -50,6 +53,22 @@ while [[ $# -gt 0 ]]; do
       INSTALL_APP=true
       shift
       ;;
+    --install-dir)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "Error: --install-dir requires a value." >&2
+        exit 1
+      fi
+      INSTALL_DIR="$2"
+      shift 2
+      ;;
+    --install-dir=*)
+      INSTALL_DIR="${1#*=}"
+      if [[ -z "${INSTALL_DIR}" ]]; then
+        echo "Error: --install-dir requires a value." >&2
+        exit 1
+      fi
+      shift
+      ;;
     --skip-build)
       SKIP_BUILD=true
       shift
@@ -71,7 +90,9 @@ PLIST_SRC="${REPO_ROOT}/packaging/Info.plist"
 DIST_DIR="${REPO_ROOT}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 ZIP_PATH="${DIST_DIR}/${APP_NAME}-${VERSION}.zip"
-INSTALL_PATH="/Applications/${APP_NAME}.app"
+INSTALL_DIR="${INSTALL_DIR/#\~/${HOME}}"
+INSTALL_DIR="${INSTALL_DIR%/}"
+INSTALL_PATH="${INSTALL_DIR}/${APP_NAME}.app"
 
 if [[ ! -f "${PLIST_SRC}" ]]; then
   echo "Error: missing Info.plist at ${PLIST_SRC}" >&2
@@ -153,7 +174,7 @@ if [[ -n "${NOTARY_PROFILE:-}" ]]; then
   fi
 fi
 
-# Step 6: Optionally install into /Applications.
+# Step 6: Optionally install into INSTALL_DIR.
 if [[ "${INSTALL_APP}" == true ]]; then
   if pgrep -x "${APP_NAME}" >/dev/null 2>&1; then
     echo "Warning: ${APP_NAME} is currently running. Stopping it before replacing ${INSTALL_PATH}..."
@@ -171,6 +192,7 @@ if [[ "${INSTALL_APP}" == true ]]; then
   fi
 
   echo "==> Installing to ${INSTALL_PATH}..."
+  mkdir -p "${INSTALL_DIR}"
   rm -rf "${INSTALL_PATH}"
   ditto "${APP_BUNDLE}" "${INSTALL_PATH}"
 fi

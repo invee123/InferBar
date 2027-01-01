@@ -1,7 +1,7 @@
 import Foundation
 
 /// Coordinates periodic sampling across fast local collectors and slower
-/// blocking HTTP collectors (e.g. LM Studio and llama.cpp).
+/// blocking HTTP collectors (e.g. oMLX and llama.cpp).
 ///
 /// Key properties:
 /// - Respects each collector's `interval` (with small jitter tolerance).

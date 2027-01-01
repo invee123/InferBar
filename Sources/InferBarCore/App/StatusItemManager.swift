@@ -88,8 +88,8 @@ final class StatusItemManager: NSObject, NSPopoverDelegate {
                 SMCCollector()
             ],
             asyncCollectors: [
-                LMStudioCollector(),
-                LlamaCppCollector()
+                OMLXCollector(),
+                LlamaCppCollector(enableStreamMonitor: true)
             ]
         )
 

@@ -1,6 +1,6 @@
 # InferBar
 
-A lightweight, zero-dependency native AppKit macOS menu-bar monitor built for **Apple Silicon** and **local LLM inference** (`llama.cpp` / `llama-swap` and `LM Studio`).
+A lightweight, zero-dependency native AppKit macOS menu-bar monitor built for **Apple Silicon** and **local LLM inference** (`oMLX` and `llama.cpp` / `llama-swap`).
 
 Designed to stay out of your way: icon-only in the menu bar, monitoring without `sudo` or background daemons, and no telemetry.
 
@@ -32,14 +32,14 @@ InferBar detects which Mac it is running on and only shows the controls that Mac
 - **Stay awake with lid closed**: switches system sleep off (`pmset disablesleep`), so macOS asks for an administrator password each time you flip it. While it is on, the Mac doesn't sleep at all — not when idle, not from the Apple menu — and it stays on after you quit InferBar. Turn it off before putting the Mac in a bag: it can overheat or drain its battery.
 
 ### Local LLM Awareness
-- Shows the **active / loading / loaded model** header with live **Read / Write tok/s**.
-- **`llama.cpp`**: connects to `llama-swap` SSE `/api/events` + `/api/metrics/activity`, with automatic fallback to standalone `llama-server` `/v1/models` + `/metrics`.
-- **`LM Studio`**: monitors live generation stats via `lms log stream`.
+- Shows the **loaded / loading / prefilling / generating / idle model** header with live **Read / Write tok/s** and **oMLX memory usage** (with pressure tinting when oMLX's memory guard reports `soft` or `hard` pressure).
+- **`oMLX` (`0.8.9+`)**: detects oMLX models launched behind `llama-swap` via `GET /running` (`proxy` / `cmd` with `omlx-server` process fallback, confirmed via `/health`) as well as direct `OMLX_URL` servers; reads live decode/prefill speeds and memory from `/admin/api/activity`, aliases from `/v1/models/status`, and session-average speeds from `/admin/api/stats` on demand.
+- **`llama.cpp` / `llama-swap` fallback**: connects to `llama-swap` SSE `/api/events` + `/api/metrics/activity` + upstream `/slots` when serving llama.cpp models, with automatic fallback to standalone `llama-server` `/v1/models` + `/metrics`.
 
 ### Controls & Modes
 - **Right-click context menu**: `Refresh Now`, `Open Activity Monitor`, `Quit InferBar`.
 - **Popover footer**: `Activity Monitor` and `Quit` buttons.
-- **CLI snapshot mode**: `InferBar snapshot --json` outputs a flat JSON object with keys: `battery`, `cpu`, `disk`, `gpu`, `memory`, `network`, `processes`, `smc`, `lmstudio`, `llamacpp` (keys are omitted if unavailable).
+- **CLI snapshot mode**: `InferBar snapshot --json` outputs a flat JSON object with keys: `battery`, `cpu`, `disk`, `gpu`, `memory`, `network`, `processes`, `smc`, `omlx`, `llamacpp` (keys are omitted if unavailable).
 - **xbar fallback**: shell plugin in [`xbar-plugins/system-status.1m.sh`](xbar-plugins/system-status.1m.sh).
 
 ## Requirements
@@ -63,10 +63,11 @@ Run directly:
 .build/release/InferBar snapshot --json  # one-shot JSON snapshot
 ```
 
-To package as a `.app` bundle:
+To package as a `.app` bundle (and optionally install into `~/Applications` or `/Applications`):
 
 ```sh
 ./scripts/package-app.sh
+./scripts/package-app.sh --install --install-dir ~/Applications
 ```
 
 > **Note on Gatekeeper & distribution:** Unsigned or ad-hoc signed local builds may trigger a macOS Gatekeeper warning on first launch (right-click → Open, or allow in *System Settings → Privacy & Security*). InferBar is distributed outside the Mac App Store because App Store sandboxing blocks `AppleSMC` access and cross-process inspection.
@@ -77,14 +78,13 @@ All configuration is optional via environment variables:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `LMSTUDIO_URL` | `http://localhost:1234` | Base URL for LM Studio API |
-| `LMSTUDIO_LMS_PATH` | *(auto-detected)* | Optional path to the `lms` CLI binary |
-| `LMSTUDIO_STATS_TTL_SEC` | — | Cache TTL for LM Studio stats |
-| `LMSTUDIO_RATE_DISPLAY_TTL_SEC` | — | How long to keep showing recent LM Studio tok/s |
-| `LMSTUDIO_INFLIGHT_TIMEOUT_SEC` | — | Timeout for in-flight LM Studio generation state |
-| `LLAMACPP_URL` | `http://127.0.0.1:8080` | Base URL for `llama-swap` or standalone `llama-server` |
-| `LLAMACPP_RATE_DISPLAY_TTL_SEC` | — | How long to keep showing recent `llama.cpp` tok/s |
-| `LLAMACPP_INFLIGHT_TIMEOUT_SEC` | — | Timeout for in-flight `llama.cpp` generation state |
+| `OMLX_URL` | *(auto-discovered via `llama-swap` `/running`)* | Optional direct base URL for standalone oMLX |
+| `OMLX_API_KEY` | *(auto-read from `~/.omlx/settings.json` on loopback)* | Main oMLX API key for `/admin/api/*` and `/api/status` |
+| `OMLX_BASE_PATH` | *(oMLX bootstrap file, else `~/.omlx`)* | Base directory containing oMLX `settings.json` |
+| `OMLX_RATE_DISPLAY_TTL_SEC` | `1800` | How long to keep showing recent oMLX tok/s while idle |
+| `LLAMACPP_URL` | `http://127.0.0.1:8080` | Base URL for `llama-swap` front door or standalone `llama-server` |
+| `LLAMACPP_RATE_DISPLAY_TTL_SEC` | `1800` | How long to keep showing recent `llama.cpp` tok/s |
+| `LLAMACPP_INFLIGHT_TIMEOUT_SEC` | `180` | Timeout for in-flight `llama.cpp` generation state |
 | `SYSMON_PREVIEW` | `0` | Set to `1` to auto-open the popover once on launch for visual checks |
 | `SYSMON_DEBUG` | `0` | Set to `1` to enable `NSLog` diagnostics for stream monitors |
 

@@ -179,7 +179,14 @@ final class PopoverContentViewController: NSViewController {
 
     private func refresh() {
         if let model = modelDisplay() {
-            modelHeader.configure(name: model.primary, status: model.detail, accent: model.accent)
+            modelHeader.configure(
+                name: model.primary,
+                status: model.status,
+                rates: model.rates,
+                memory: model.memory,
+                memoryColor: model.memoryColor,
+                accent: model.accent
+            )
             modelHeader.isHidden = false
         } else {
             modelHeader.isHidden = true
@@ -246,30 +253,51 @@ final class PopoverContentViewController: NSViewController {
 
     private struct ModelDisplay {
         let primary: String
-        let detail: String
+        let status: String
+        let rates: String?
+        let memory: String?
+        let memoryColor: NSColor
         let accent: ModelHeaderView.Accent
     }
 
     private func modelDisplay() -> ModelDisplay? {
-        let backends = [metrics(snapshot["llamacpp"]), metrics(snapshot["lmstudio"])].compactMap { $0 }
+        let backends = [metrics(snapshot["omlx"]), metrics(snapshot["llamacpp"])].compactMap { $0 }
         guard !backends.isEmpty else { return nil }
 
-        // 1. Prefer any backend actively running inference (llamacpp first).
+        // 1. Prefer any backend actively running inference (oMLX first).
         if let activeBackend = backends.first(where: { $0["inference_active"]?.bool == true }) {
             let name = resolveModelName(from: activeBackend) ?? "Active"
-            let rates = rateDetail(activeBackend, allowEmpty: true)!
-            return ModelDisplay(primary: name, detail: "Running · \(rates)", accent: .emphasis)
+            let phase = activeBackend["inference_phase"]?.string
+            let status = (phase == "prefilling") ? "Prefilling" : "Generating"
+            let rates = rateDetail(activeBackend, allowEmpty: true)
+            let mem = memoryDetail(activeBackend, isLoading: false)
+            return ModelDisplay(
+                primary: name,
+                status: status,
+                rates: rates,
+                memory: mem.text,
+                memoryColor: mem.color,
+                accent: .emphasis
+            )
         }
 
         // 2. Next, any backend currently starting/loading a model.
         if let loadingBackend = backends.first(where: { !(valueArr($0["loading_models"]) ?? []).isEmpty }),
            let loadingID = valueArr(loadingBackend["loading_models"])?.first?.string {
             let name = loadingBackend["display_name"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-                ?? formatModelName(loadingID, isLlamaCpp: loadingBackend["backend"]?.string != nil)
-            return ModelDisplay(primary: name, detail: "Loading…", accent: .emphasis)
+                ?? formatModelName(loadingID)
+            let mem = memoryDetail(loadingBackend, isLoading: true)
+            return ModelDisplay(
+                primary: name,
+                status: "Loading…",
+                rates: nil,
+                memory: mem.text,
+                memoryColor: mem.color,
+                accent: .emphasis
+            )
         }
 
-        // 3. Loaded models: if both backends have loaded models, prefer newer last_request_at (tie -> llamacpp).
+        // 3. Loaded models: if both backends have loaded models, prefer newer last_request_at (tie -> oMLX).
         let loadedBackends = backends.filter { !(valueArr($0["loaded_model_ids"]) ?? []).isEmpty }
         if !loadedBackends.isEmpty {
             let chosen: [String: Value]
@@ -288,39 +316,54 @@ final class PopoverContentViewController: NSViewController {
                 }
             }
             let name = resolveModelName(from: chosen) ?? "Loaded"
-            if let rates = rateDetail(chosen, allowEmpty: false) {
-                return ModelDisplay(primary: name, detail: rates, accent: .emphasis)
-            }
-            return ModelDisplay(primary: name, detail: "Loaded", accent: .muted)
+            let rates = rateDetail(chosen, allowEmpty: false)
+            let mem = memoryDetail(chosen, isLoading: false)
+            return ModelDisplay(
+                primary: name,
+                status: "Idle",
+                rates: rates,
+                memory: mem.text,
+                memoryColor: mem.color,
+                accent: .normal
+            )
         }
 
         // 4. Server up, nothing loaded.
         if backends.contains(where: { $0["server_up"]?.bool == true }) {
-            return ModelDisplay(primary: "None loaded", detail: "Idle", accent: .muted)
+            return ModelDisplay(
+                primary: "None loaded",
+                status: "Idle",
+                rates: nil,
+                memory: nil,
+                memoryColor: .secondaryLabelColor,
+                accent: .muted
+            )
         }
         return nil
     }
 
     private func resolveModelName(from backend: [String: Value]) -> String? {
+        let baseName: String?
         if let display = backend["display_name"]?.string, !display.isEmpty {
-            return display
+            baseName = display
+        } else if let active = backend["active_model_id"]?.string, !active.isEmpty {
+            baseName = formatModelName(active)
+        } else if let first = valueArr(backend["loaded_model_ids"])?.first?.string, !first.isEmpty {
+            baseName = formatModelName(first)
+        } else {
+            baseName = nil
         }
-        let isLlamaCpp = backend["backend"]?.string != nil
-        if let active = backend["active_model_id"]?.string, !active.isEmpty {
-            return formatModelName(active, isLlamaCpp: isLlamaCpp)
+        guard let baseName else { return nil }
+        let loadedCount = valueArr(backend["loaded_model_ids"])?.count ?? 0
+        if loadedCount > 1 {
+            return "\(baseName) (+\(loadedCount - 1))"
         }
-        if let first = valueArr(backend["loaded_model_ids"])?.first?.string, !first.isEmpty {
-            return formatModelName(first, isLlamaCpp: isLlamaCpp)
-        }
-        return nil
+        return baseName
     }
 
-    private func formatModelName(_ id: String, isLlamaCpp: Bool) -> String {
+    private func formatModelName(_ id: String) -> String {
         let last = id.components(separatedBy: "/").last ?? id
-        if isLlamaCpp {
-            return last.hasSuffix(".gguf") ? String(last.dropLast(5)) : last
-        }
-        return shortModelName(id)
+        return last.hasSuffix(".gguf") ? String(last.dropLast(5)) : last
     }
 
     private func parseISODate(_ raw: String?) -> Date? {
@@ -333,15 +376,45 @@ final class PopoverContentViewController: NSViewController {
         return plain.date(from: raw)
     }
 
-    /// `Read <num> · Write <num>`; N/A when a side isn't available yet.
-    /// Read ≈ promptTokens/TTFT; Write = LM Studio decode rate.
-    private func rateDetail(_ lm: [String: Value], allowEmpty: Bool) -> String? {
-        let read = lm["prompt_tokens_per_sec"]?.double
-        let write = lm["tokens_per_sec"]?.double
+    /// `Read <num> · Write <num> tok/s`; N/A when a side isn't available yet.
+    private func rateDetail(_ backend: [String: Value], allowEmpty: Bool) -> String? {
+        let read = backend["prompt_tokens_per_sec"]?.double
+        let write = backend["tokens_per_sec"]?.double
         if read == nil, write == nil, !allowEmpty { return nil }
         let readText = read.map { String(format: "%.0f", $0) } ?? "N/A"
         let writeText = write.map { String(format: "%.1f", $0) } ?? "N/A"
-        return "Read \(readText) · Write \(writeText)"
+        return "Read \(readText) · Write \(writeText) tok/s"
+    }
+
+    private func memoryDetail(
+        _ backend: [String: Value],
+        isLoading: Bool
+    ) -> (text: String?, color: NSColor) {
+        let pressure = backend["memory_pressure"]?.string
+        let color: NSColor
+        switch pressure {
+        case "hard": color = .systemRed
+        case "soft": color = .systemOrange
+        default: color = .secondaryLabelColor
+        }
+
+        if isLoading {
+            let est = backend["model_memory_bytes"]?.double ?? backend["memory_used_bytes"]?.double
+            guard let est, est > 0 else { return (nil, color) }
+            return ("~\(formatBytes(est))", color)
+        }
+
+        let used = backend["memory_used_bytes"]?.double ?? backend["model_memory_bytes"]?.double
+        guard let used, used > 0 else { return (nil, color) }
+
+        if let maxMem = backend["memory_max_bytes"]?.double, maxMem > 0 {
+            if used >= 1_073_741_824 && maxMem >= 1_073_741_824 {
+                let text = String(format: "%.1f / %@", used / 1_073_741_824.0, formatBytesShort(maxMem))
+                return (text, color)
+            }
+            return ("\(formatBytes(used)) / \(formatBytesShort(maxMem))", color)
+        }
+        return (formatBytes(used), color)
     }
 
     private func cpuContent() -> TileContent? {
@@ -480,11 +553,6 @@ final class PopoverContentViewController: NSViewController {
             subtitle: subParts.isEmpty ? nil : subParts.joined(separator: " · ")
         )
     }
-
-    private func shortModelName(_ id: String) -> String {
-        let last = id.components(separatedBy: "/").last ?? id
-        return last.components(separatedBy: "-").first ?? last
-    }
 }
 
 private func formatBytes(_ bytes: Double) -> String {
@@ -519,6 +587,9 @@ private final class ModelHeaderView: NSView {
     private let iconView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
+    private let detailRow = NSStackView()
+    private let rateLabel = NSTextField(labelWithString: "")
+    private let memoryLabel = NSTextField(labelWithString: "")
     private let divider = NSView()
 
     override init(frame frameRect: NSRect) {
@@ -538,19 +609,48 @@ private final class ModelHeaderView: NSView {
         statusLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.setContentHuggingPriority(.required, for: .horizontal)
+        statusLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let left = NSStackView(views: [iconView, nameLabel])
         left.orientation = .horizontal
         left.alignment = .centerY
         left.spacing = 8
 
-        let row = NSStackView(views: [left, statusLabel])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.distribution = .fill
-        row.spacing = 10
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
+        let topRow = NSStackView(views: [left, statusLabel])
+        topRow.orientation = .horizontal
+        topRow.alignment = .centerY
+        topRow.distribution = .fill
+        topRow.spacing = 10
+        topRow.translatesAutoresizingMaskIntoConstraints = false
+
+        rateLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        rateLabel.textColor = .secondaryLabelColor
+        rateLabel.lineBreakMode = .byTruncatingTail
+        rateLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        rateLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        memoryLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        memoryLabel.textColor = .secondaryLabelColor
+        memoryLabel.alignment = .right
+        memoryLabel.setContentHuggingPriority(.required, for: .horizontal)
+        memoryLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        detailRow.orientation = .horizontal
+        detailRow.alignment = .centerY
+        detailRow.distribution = .fill
+        detailRow.spacing = 8
+        detailRow.edgeInsets = NSEdgeInsets(top: 0, left: 30, bottom: 0, right: 0)
+        detailRow.addArrangedSubview(rateLabel)
+        detailRow.addArrangedSubview(memoryLabel)
+        detailRow.isHidden = true
+        detailRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let contentStack = NSStackView(views: [topRow, detailRow])
+        contentStack.orientation = .vertical
+        contentStack.alignment = .leading
+        contentStack.spacing = 3
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(contentStack)
 
         divider.wantsLayer = true
         divider.translatesAutoresizingMaskIntoConstraints = false
@@ -559,10 +659,12 @@ private final class ModelHeaderView: NSView {
         NSLayoutConstraint.activate([
             iconView.widthAnchor.constraint(equalToConstant: 22),
             iconView.heightAnchor.constraint(equalToConstant: 22),
-            row.topAnchor.constraint(equalTo: topAnchor),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            divider.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 10),
+            contentStack.topAnchor.constraint(equalTo: topAnchor),
+            contentStack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            contentStack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            topRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
+            detailRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
+            divider.topAnchor.constraint(equalTo: contentStack.bottomAnchor, constant: 10),
             divider.leadingAnchor.constraint(equalTo: leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: trailingAnchor),
             divider.heightAnchor.constraint(equalToConstant: 1),
@@ -580,19 +682,44 @@ private final class ModelHeaderView: NSView {
         applyDivider()
     }
 
-    func configure(name: String, status: String, accent: Accent) {
+    func configure(
+        name: String,
+        status: String,
+        rates: String?,
+        memory: String?,
+        memoryColor: NSColor,
+        accent: Accent
+    ) {
         nameLabel.stringValue = name
         statusLabel.stringValue = status
         switch accent {
         case .normal:
-            statusLabel.textColor = .secondaryLabelColor
+            statusLabel.textColor = .tertiaryLabelColor
             iconView.contentTintColor = .secondaryLabelColor
+            rateLabel.textColor = .secondaryLabelColor
         case .emphasis:
             statusLabel.textColor = .systemTeal
             iconView.contentTintColor = .systemTeal
+            rateLabel.textColor = .systemTeal
         case .muted:
             statusLabel.textColor = .tertiaryLabelColor
             iconView.contentTintColor = .tertiaryLabelColor
+            rateLabel.textColor = .tertiaryLabelColor
+        }
+
+        let hasRates = rates?.isEmpty == false
+        let hasMemory = memory?.isEmpty == false
+        if hasRates || hasMemory {
+            rateLabel.stringValue = rates ?? ""
+            rateLabel.isHidden = !hasRates && hasMemory ? false : !hasRates
+            memoryLabel.stringValue = memory ?? ""
+            memoryLabel.textColor = memoryColor
+            memoryLabel.isHidden = !hasMemory
+            detailRow.isHidden = false
+        } else {
+            rateLabel.stringValue = ""
+            memoryLabel.stringValue = ""
+            detailRow.isHidden = true
         }
     }
 

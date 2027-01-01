@@ -193,3 +193,131 @@ import Testing
         #expect(LlamaCppCollector.parsePrometheusMetrics(text).isEmpty)
     }
 }
+
+@Suite struct LlamaCppFallbackIsolationTests {
+
+    private func httpJSON(_ status: Int, _ obj: Any) -> HTTPResponseData {
+        HTTPResponseData(statusCode: status, data: Data(jsonString(obj).utf8))
+    }
+
+    @Test func yieldsToOMLXWhenLlamaSwapActiveUpstreamIsOMLX() throws {
+        try withTempDirectory { dir in
+            var hitSlots = false
+            let transport: SyncHTTPGet = { url, _, _ in
+                if url.hasSuffix("/slots") { hitSlots = true }
+                switch url {
+                case "http://127.0.0.1:8080/running":
+                    return httpJSON(200, [
+                        "running": [[
+                            "model": "muse-glimmer-1.5-30b",
+                            "state": "ready",
+                            "cmd": "/opt/homebrew/bin/omlx serve --host 127.0.0.1 --port 10001",
+                            "proxy": "http://localhost:10001"
+                        ]]
+                    ])
+                case "http://localhost:10001/health":
+                    return httpJSON(200, [
+                        "status": "healthy",
+                        "engine_pool": ["model_count": 3, "loaded_count": 1],
+                        "pid": 91870
+                    ])
+                default:
+                    return nil
+                }
+            }
+
+            let probe = LLMServerProbe(httpGet: transport, discoverOMLXProcesses: { [] }, runningCacheTTL: 0)
+            let monitor = LlamaCppStreamMonitor(cacheDirectory: dir)
+            let collector = LlamaCppCollector(
+                enableStreamMonitor: false,
+                probe: probe,
+                httpGet: transport,
+                baseURLProvider: { "http://127.0.0.1:8080" },
+                streamMonitor: monitor
+            )
+
+            #expect(collector.sample() == nil)
+            #expect(!hitSlots)
+        }
+    }
+
+    @Test func servesLlamaSwapIdleAndLlamaCppModelsNormally() throws {
+        try withTempDirectory { dir in
+            var running: [[String: Any]] = []
+            let transport: SyncHTTPGet = { url, _, _ in
+                switch url {
+                case "http://127.0.0.1:8080/running":
+                    return httpJSON(200, ["running": running])
+                case "http://localhost:10001/health":
+                    return httpJSON(200, ["status": "ok"])
+                default:
+                    return nil
+                }
+            }
+
+            let probe = LLMServerProbe(httpGet: transport, discoverOMLXProcesses: { [] }, runningCacheTTL: 0)
+            let monitor = LlamaCppStreamMonitor(cacheDirectory: dir)
+            let collector = LlamaCppCollector(
+                enableStreamMonitor: false,
+                probe: probe,
+                httpGet: transport,
+                baseURLProvider: { "http://127.0.0.1:8080" },
+                streamMonitor: monitor
+            )
+
+            // Idle llama-swap (no model loaded) still reports online so UI shows "None loaded · Idle".
+            let idle = try #require(collector.sample())
+            #expect(idle["online"]?.bool == true)
+            #expect(idle["backend"]?.string == "llama-swap")
+            #expect(idle["loaded_model_ids"] == nil)
+
+            // llama.cpp model behind llama-swap is reported normally.
+            running = [[
+                "model": "qwen4-35b-a3b-uncensored",
+                "state": "ready",
+                "cmd": "/Users/grant/llama-cpp-b12986/llama-b12986/llama-server --port 10001",
+                "proxy": "http://localhost:10001",
+                "name": "Qwen4 35B A3B Abliterated"
+            ]]
+            let active = try #require(collector.sample())
+            #expect(active["backend"]?.string == "llama-swap")
+            #expect(active["loaded_model_ids"] == .arr([.str("qwen4-35b-a3b-uncensored")]))
+            #expect(active["display_name"]?.string == "Qwen4 35B A3B Abliterated")
+        }
+    }
+
+    @Test func neverMisidentifiesDirectOMLXAsStandaloneLlamaServer() throws {
+        try withTempDirectory { dir in
+            let transport: SyncHTTPGet = { url, _, _ in
+                switch url {
+                case "http://127.0.0.1:8080/running":
+                    return httpJSON(404, ["detail": "Not Found"])
+                case "http://127.0.0.1:8080/health":
+                    return httpJSON(200, [
+                        "status": "healthy",
+                        "engine_pool": ["model_count": 3, "loaded_count": 0],
+                        "pid": 12345
+                    ])
+                case "http://127.0.0.1:8080/v1/models":
+                    return httpJSON(200, [
+                        "data": [["id": "muse-glimmer-1.5-30b", "owned_by": "omlx"]]
+                    ])
+                default:
+                    return nil
+                }
+            }
+
+            let probe = LLMServerProbe(httpGet: transport, discoverOMLXProcesses: { [] }, runningCacheTTL: 0)
+            let monitor = LlamaCppStreamMonitor(cacheDirectory: dir)
+            let collector = LlamaCppCollector(
+                enableStreamMonitor: false,
+                probe: probe,
+                httpGet: transport,
+                baseURLProvider: { "http://127.0.0.1:8080" },
+                streamMonitor: monitor
+            )
+
+            #expect(collector.sample() == nil)
+        }
+    }
+}

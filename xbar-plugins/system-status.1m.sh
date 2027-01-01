@@ -37,6 +37,7 @@ fi
 # Fallback: check common install locations
 if [ -z "${INFERBAR_BIN:-}" ] || [ ! -f "${INFERBAR_BIN:-/nonexistent}" ]; then
   for CANDIDATE in \
+    ~/Applications/InferBar.app/Contents/MacOS/InferBar \
     /Applications/InferBar.app/Contents/MacOS/InferBar \
     ~/Projects/Apps/SystemMonitor/.build/release/InferBar \
     ~/Projects/Apps/SystemMonitor/.build/debug/InferBar \
@@ -102,7 +103,7 @@ if batt and not batt.get("external_connected", True) and batt.get("percent", 100
 hp = batt.get("health_pct")
 if hp is not None and hp < 80:
     warnings.append(f"Battery health degraded ({hp:.0f}%)")
-if "lmstudio" not in snap and "llamacpp" not in snap:
+if "omlx" not in snap and "llamacpp" not in snap:
     warnings.append("LLM server unreachable")
 
 title = "⚠️ | color=#ff3b30" if warnings else "📊"
@@ -241,6 +242,23 @@ if proc:
     for p in (proc.get("top_mem") or [])[:5]:
         L.append(f"MEM {human_bytes(p['mem_bytes']):>9}  {str(p.get('name', ''))[:34]}")
 
+omlx = snap.get("omlx") or {}
+if omlx:
+    L.append("")
+    L.append("⚡ oMLX")
+    loaded = omlx.get("loaded_model_ids") or []
+    loading = omlx.get("loading_models") or []
+    name = omlx.get("display_name") or (loaded[0] if loaded else (loading[0] if loading else "none"))
+    phase = omlx.get("inference_phase") or ("generating" if omlx.get("inference_active") else ("loading" if loading and not loaded else "idle"))
+    mem_used = omlx.get("memory_used_bytes") or omlx.get("model_memory_bytes")
+    mem_max = omlx.get("memory_max_bytes")
+    mem_str = ""
+    if mem_used:
+        mem_str = f" · {human_bytes(mem_used)}/{human_bytes(mem_max)}" if mem_max else f" · {human_bytes(mem_used)}"
+    L.append(f"{name} ({phase}){mem_str}")
+    if token_rates(omlx):
+        L.append(token_rates(omlx))
+
 lcpp = snap.get("llamacpp") or {}
 if lcpp:
     L.append("")
@@ -248,22 +266,15 @@ if lcpp:
     loaded = lcpp.get("loaded_model_ids") or []
     loading = lcpp.get("loading_models") or []
     name = lcpp.get("display_name") or (loaded[0] if loaded else (loading[0] if loading else "none"))
-    state_str = "running" if lcpp.get("inference_active") else ("loading" if loading and not loaded else ("loaded" if loaded else "idle"))
+    state_str = "generating" if lcpp.get("inference_active") else ("loading" if loading and not loaded else ("idle" if loaded else "idle"))
     L.append(f"{name} ({state_str})")
     if token_rates(lcpp):
         L.append(token_rates(lcpp))
 
-lm = snap.get("lmstudio") or {}
-if lm or not lcpp:
+if not omlx and not lcpp:
     L.append("")
-    L.append("🤖 LM Studio")
-    if lm:
-        loaded = ", ".join(lm.get("loaded_model_ids", [])) or "none"
-        L.append(f"{lm.get('model_count', 0)} models · loaded: {loaded}")
-        if token_rates(lm):
-            L.append(token_rates(lm))
-    else:
-        L.append("unreachable (server down?)")
+    L.append("🧠 Local LLM")
+    L.append("unreachable (server down?)")
 
 L.append("")
 L.append("Refresh now | refresh=true")
